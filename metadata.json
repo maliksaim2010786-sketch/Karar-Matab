@@ -1,0 +1,6 @@
+{
+  "name": "Karar Matab — Pure Unani Herbal Care",
+  "description": "Karar Matab is an authentic Unani herbal apothecary offering pure jari bootiyan, custom remedy baskets, majoon, herbal oils, and Hakeem consultations.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
