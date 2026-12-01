@@ -48,9 +48,13 @@ interface PersistedStore {
   newsletter: NewsletterSubscriber[];
 }
 
-const DATA_DIR = path.resolve(process.cwd(), 'data');
+const IS_VERCEL = process.env.VERCEL === '1' || Boolean(process.env.VERCEL_ENV);
+const REPO_STORE_PATH = path.resolve(process.cwd(), 'data', 'store.json');
+const DATA_DIR = IS_VERCEL
+  ? path.resolve('/tmp', 'karar-matab-data')
+  : path.resolve(process.cwd(), 'data');
 const STORE_PATH = path.resolve(DATA_DIR, 'store.json');
-const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
+const EPHEMERAL_FALLBACK_SECRET = crypto.randomBytes(32).toString('hex');
 const TOKEN_TTL_MS = 12 * 60 * 60 * 1000;
 
 const VALID_VISUALS: VisualStyle[] = [
@@ -108,9 +112,18 @@ function loadStore(): PersistedStore {
     fs.mkdirSync(DATA_DIR, { recursive: true });
   }
   if (!fs.existsSync(STORE_PATH)) {
-    const initial = createDefaultStore();
-    fs.writeFileSync(STORE_PATH, JSON.stringify(initial, null, 2), 'utf8');
-    return initial;
+    if (IS_VERCEL && fs.existsSync(REPO_STORE_PATH)) {
+      try {
+        fs.copyFileSync(REPO_STORE_PATH, STORE_PATH);
+      } catch {
+        // fall through to defaults
+      }
+    }
+    if (!fs.existsSync(STORE_PATH)) {
+      const initial = createDefaultStore();
+      fs.writeFileSync(STORE_PATH, JSON.stringify(initial, null, 2), 'utf8');
+      return initial;
+    }
   }
   try {
     const raw = fs.readFileSync(STORE_PATH, 'utf8');
@@ -182,6 +195,23 @@ function verifyAdminPassword(submitted: string): boolean {
   return false;
 }
 
+function getSessionSecret(): string {
+  if (process.env.SESSION_SECRET) {
+    return process.env.SESSION_SECRET;
+  }
+  const envPass = getEnvPasscode();
+  if (IS_VERCEL && envPass) {
+    return crypto.createHmac('sha256', 'karar-matab-vercel-session').update(envPass).digest('hex');
+  }
+  if (IS_VERCEL && store.adminCredential?.salt) {
+    return crypto
+      .createHmac('sha256', 'karar-matab-vercel-session')
+      .update(`${store.adminCredential.salt}:${store.adminCredential.hash}`)
+      .digest('hex');
+  }
+  return EPHEMERAL_FALLBACK_SECRET;
+}
+
 function issueSessionToken(): string {
   const payload = Buffer.from(
     JSON.stringify({
@@ -190,7 +220,7 @@ function issueSessionToken(): string {
       nonce: crypto.randomBytes(8).toString('hex'),
     })
   ).toString('base64url');
-  const sig = crypto.createHmac('sha256', SESSION_SECRET).update(payload).digest('base64url');
+  const sig = crypto.createHmac('sha256', getSessionSecret()).update(payload).digest('base64url');
   return `${payload}.${sig}`;
 }
 
@@ -198,7 +228,10 @@ function verifySessionToken(token: string): boolean {
   const parts = token.split('.');
   if (parts.length !== 2) return false;
   const [payload, sig] = parts;
-  const expectedSig = crypto.createHmac('sha256', SESSION_SECRET).update(payload).digest('base64url');
+  const expectedSig = crypto
+    .createHmac('sha256', getSessionSecret())
+    .update(payload)
+    .digest('base64url');
   const sigBuf = Buffer.from(sig);
   const expectedBuf = Buffer.from(expectedSig);
   if (sigBuf.length !== expectedBuf.length) return false;
@@ -279,7 +312,7 @@ function buildPublicStorefront() {
   };
 }
 
-async function startServer() {
+async function createExpressApp(): Promise<express.Express> {
   const app = express();
   app.set('trust proxy', 1);
   app.use(express.json({ limit: '1mb' }));
@@ -840,7 +873,7 @@ async function startServer() {
     }
     order.status = status;
     saveStore(store);
-    res.json(order);
+    res.json({ order });
   });
 
   app.patch('/api/admin/consultations/:id', requireAdmin, (req, res) => {
@@ -853,7 +886,7 @@ async function startServer() {
     }
     rec.status = status;
     saveStore(store);
-    res.json(rec);
+    res.json({ consultation: rec });
   });
 
   app.post('/api/admin/change-password', requireAdmin, (req, res) => {
@@ -861,6 +894,12 @@ async function startServer() {
       res.status(400).json({
         error: 'Password is managed via ADMIN_PASSCODE environment secret. Update it in Secrets.',
       });
+      return;
+    }
+    const currentPassword =
+      typeof req.body?.currentPassword === 'string' ? req.body.currentPassword.trim() : '';
+    if (store.adminCredential && (!currentPassword || !verifyAdminPassword(currentPassword))) {
+      res.status(401).json({ error: 'Current admin password is incorrect.' });
       return;
     }
     const newPassword = typeof req.body?.newPassword === 'string' ? req.body.newPassword.trim() : '';
@@ -872,6 +911,21 @@ async function startServer() {
     saveStore(store);
     res.json({ ok: true });
   });
+
+  return app;
+}
+
+let appInstancePromise: Promise<express.Express> | null = null;
+
+export function getApp(): Promise<express.Express> {
+  if (!appInstancePromise) {
+    appInstancePromise = createExpressApp();
+  }
+  return appInstancePromise;
+}
+
+async function startServer() {
+  const app = await getApp();
 
   // Mount Vite middleware in dev or serve dist/ in production
   if (process.env.NODE_ENV !== 'production') {
@@ -895,4 +949,6 @@ async function startServer() {
   });
 }
 
-startServer();
+if (!IS_VERCEL) {
+  startServer();
+}
