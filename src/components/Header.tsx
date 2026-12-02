@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Search, ShoppingCart, X, Plus, ArrowRight, PackageX, Heart, Package } from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
+import { Search, ShoppingCart, X, Plus, ArrowRight, PackageX, Heart, Package, ShieldCheck } from 'lucide-react';
 import { KararLogoMark, ProductVisual } from './ApothecaryArt';
+import { AnimatedWordText } from './StoreAnimations';
 import { Product, formatPKR, searchProducts } from '../data/catalog';
 
 export type PageRoute =
@@ -28,12 +30,14 @@ interface HeaderProps {
   onSelectProduct: (product: Product) => void;
   onAddToCart: (product: Product, qty?: number) => void;
   cartCount: number;
+  cartPulseKey?: number;
   wishlistCount: number;
   ordersCount: number;
   onOpenCart: () => void;
   onOpenWhatsAppOrder: () => void;
   currentPage: PageRoute;
   onNavigate: (page: PageRoute) => void;
+  introReady?: boolean;
 }
 
 export function Header({
@@ -46,12 +50,14 @@ export function Header({
   onSelectProduct,
   onAddToCart,
   cartCount,
+  cartPulseKey = 0,
   wishlistCount,
   ordersCount,
   onOpenCart,
   onOpenWhatsAppOrder,
   currentPage,
   onNavigate,
+  introReady = true,
 }: HeaderProps) {
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const searchBoxRef = useRef<HTMLDivElement>(null);
@@ -99,14 +105,24 @@ export function Header({
           <span className="mx-auto text-center truncate">
             {announcementText}
           </span>
-          <button
-            type="button"
-            onClick={() => onNavigate('orders')}
-            className="hidden sm:inline-flex items-center gap-1 text-[#E5BC4A] hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <Package className="w-3.5 h-3.5" />
-            <span>Track Order{ordersCount > 0 ? ` (${ordersCount})` : ''}</span>
-          </button>
+          <div className="flex items-center gap-3 shrink-0">
+            <button
+              type="button"
+              onClick={() => onNavigate('orders')}
+              className="hidden sm:inline-flex items-center gap-1 text-[#E5BC4A] hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Package className="w-3.5 h-3.5" />
+              <span>Track Order{ordersCount > 0 ? ` (${ordersCount})` : ''}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('admin')}
+              className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded bg-[#063A1D] hover:bg-[#E5BC4A] text-[#E5BC4A] hover:text-[#112A1C] border border-[#E5BC4A]/55 text-[11px] font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <ShieldCheck className="w-3.5 h-3.5" />
+              <span>Admin</span>
+            </button>
+          </div>
         </div>
       </div>
 
@@ -120,14 +136,24 @@ export function Header({
             setDropdownOpen(false);
             onNavigate('home');
           }}
-          className="flex items-center gap-2 text-left shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#164229] rounded-lg cursor-pointer"
+          className="group flex items-center gap-2 text-left shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#164229] rounded-lg cursor-pointer"
         >
-          <KararLogoMark className="w-10 h-10 shrink-0" />
-          <span className="text-[19px] sm:text-[21px] font-semibold text-[#112B1B] leading-[1.04] tracking-tight">
-            {brandName.split(' ').slice(0, 1).join(' ') || 'Karar'}
-            <br />
-            {brandName.split(' ').slice(1).join(' ') || 'Matab'}
-          </span>
+          <motion.div
+            initial={{ scale: 0.75, opacity: 0, rotate: -10 }}
+            animate={introReady ? { scale: 1, opacity: 1, rotate: 0 } : { scale: 0.75, opacity: 0 }}
+            whileHover={{ rotate: [0, -8, 6, 0], scale: 1.07 }}
+            transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
+          >
+            <KararLogoMark className="w-10 h-10 shrink-0" />
+          </motion.div>
+          <AnimatedWordText
+            as="span"
+            text={`${brandName.split(' ').slice(0, 1).join(' ') || 'Karar'}\n${brandName.split(' ').slice(1).join(' ') || 'Matab'}`}
+            ready={introReady}
+            delay={0.08}
+            stagger={0.14}
+            className="text-[19px] sm:text-[21px] font-semibold text-[#112B1B] leading-[1.04] tracking-tight"
+          />
         </button>
 
         {/* Wide Search Bar with Live Availability Dropdown */}
@@ -299,25 +325,92 @@ export function Header({
             )}
           </button>
 
-          <button
+          <motion.button
+            id="header-cart-target"
             type="button"
             onClick={onOpenCart}
+            key={cartPulseKey > 0 ? `cart-btn-${cartPulseKey}` : 'cart-btn-idle'}
+            initial={cartPulseKey > 0 ? { scale: 1 } : false}
+            animate={
+              cartPulseKey > 0
+                ? { scale: [1, 1.32, 0.88, 1.12, 1], rotate: [0, -14, 10, -5, 0] }
+                : undefined
+            }
+            transition={{ duration: 0.52, ease: [0.16, 1, 0.3, 1] }}
             aria-label={`Open shopping cart with ${cartCount} items`}
             className="relative p-1.5 text-[#142D1E] hover:bg-[#F3F6F3] rounded-md transition-colors cursor-pointer"
           >
+            <AnimatePresence>
+              {cartPulseKey > 0 && (
+                <>
+                  <motion.span
+                    key={`ripple-gold-${cartPulseKey}`}
+                    aria-hidden="true"
+                    initial={{ scale: 0.5, opacity: 0.95 }}
+                    animate={{ scale: 2.4, opacity: 0 }}
+                    exit={{ opacity: 0 }}
+                    transition={{ duration: 0.62, ease: [0.16, 1, 0.3, 1] }}
+                    className="pointer-events-none absolute inset-0 rounded-full border-2 border-[#E5BC4A] bg-[#E5BC4A]/20"
+                  />
+                  <motion.span
+                    key={`ripple-green-${cartPulseKey}`}
+                    aria-hidden="true"
+                    initial={{ scale: 0.6, opacity: 0.8 }}
+                    animate={{ scale: 2.9, opacity: 0 }}
+                    exit={{ opacity: 0 }}
+                    transition={{ duration: 0.72, delay: 0.08, ease: [0.16, 1, 0.3, 1] }}
+                    className="pointer-events-none absolute inset-0 rounded-full border border-[#16B753]"
+                  />
+                  <motion.span
+                    key={`plus-one-${cartPulseKey}`}
+                    aria-hidden="true"
+                    initial={{ y: 2, opacity: 1, scale: 0.65 }}
+                    animate={{ y: -26, opacity: 0, scale: 1.1 }}
+                    exit={{ opacity: 0 }}
+                    transition={{ duration: 0.68, ease: [0.16, 1, 0.3, 1] }}
+                    className="pointer-events-none absolute -top-3 left-1/2 -translate-x-1/2 px-1.5 py-0.5 rounded-full bg-[#E5BC4A] text-[#0B4624] text-[10px] font-extrabold shadow-sm whitespace-nowrap"
+                  >
+                    +1
+                  </motion.span>
+                </>
+              )}
+            </AnimatePresence>
             <ShoppingCart className="w-6 h-6 stroke-[1.75]" />
-            <span className="absolute -top-1 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-[#0E4423] text-white text-[10px] font-bold flex items-center justify-center tabular-nums">
-              {cartCount}
-            </span>
-          </button>
+            <motion.span
+              key={`badge-shell-${cartPulseKey}`}
+              initial={cartPulseKey > 0 ? { scale: 0.75 } : false}
+              animate={cartPulseKey > 0 ? { scale: [0.85, 1.3, 0.92, 1] } : { scale: 1 }}
+              transition={{ duration: 0.42, ease: [0.16, 1, 0.3, 1] }}
+              className="absolute -top-1 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-[#0E4423] text-white text-[10px] font-bold flex items-center justify-center tabular-nums overflow-hidden"
+            >
+              <AnimatePresence mode="popLayout" initial={false}>
+                <motion.span
+                  key={cartCount}
+                  initial={{ y: 8, opacity: 0, scale: 0.75 }}
+                  animate={{ y: 0, opacity: 1, scale: 1 }}
+                  exit={{ y: -8, opacity: 0, scale: 0.75 }}
+                  transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
+                  className="inline-block"
+                >
+                  {cartCount}
+                </motion.span>
+              </AnimatePresence>
+            </motion.span>
+          </motion.button>
 
-          <button
+          <motion.button
             type="button"
             onClick={onOpenWhatsAppOrder}
-            className="px-4 py-2 rounded-md bg-[#16B753] hover:bg-[#129A45] text-white text-xs sm:text-[13px] font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer shadow-xs"
+            whileHover={{ y: -1 }}
+            whileTap={{ scale: 0.96 }}
+            className="group relative overflow-hidden px-4 py-2 rounded-md bg-[#16B753] hover:bg-[#129A45] text-white text-xs sm:text-[13px] font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer shadow-xs"
           >
-            Order on WhatsApp
-          </button>
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-y-0 left-0 w-1/2 -translate-x-[130%] -skew-x-20 bg-gradient-to-r from-transparent via-white/30 to-transparent group-hover:translate-x-[260%] transition-transform duration-600"
+            />
+            <span className="relative z-10">Order on WhatsApp</span>
+          </motion.button>
         </div>
       </div>
 
@@ -334,7 +427,7 @@ export function Header({
                 key={item.key}
                 type="button"
                 onClick={() => onNavigate(item.key)}
-                className={`px-3.5 py-2 text-xs sm:text-[13px] font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer flex items-center gap-1 ${
+                className={`relative px-3.5 py-2 text-xs sm:text-[13px] font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer flex items-center gap-1 ${
                   item.highlight
                     ? isActive
                       ? 'bg-[#ECC864] text-[#112A1C]'
@@ -353,6 +446,13 @@ export function Header({
                   >
                     {item.tag}
                   </span>
+                )}
+                {isActive && !item.highlight && (
+                  <motion.span
+                    layoutId="header-nav-underline"
+                    transition={{ type: 'spring', stiffness: 450, damping: 32 }}
+                    className="absolute bottom-0 inset-x-1 h-[2px] rounded-full bg-[#E5BC4A]"
+                  />
                 )}
               </button>
             );

@@ -1,22 +1,31 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   AlertCircle,
+  ArrowLeft,
   ArrowRight,
+  BarChart3,
+  Bell,
   BookOpen,
+  Calendar,
   Check,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
   Clock,
+  Coins,
   Download,
   Edit3,
   ExternalLink,
   Eye,
   EyeOff,
+  Flame,
   LayoutDashboard,
   LayoutGrid,
+  Leaf,
   List,
   Lock,
+  LogIn,
   LogOut,
   Mail,
   MapPin,
@@ -24,14 +33,18 @@ import {
   Package,
   Phone,
   Plus,
+  RefreshCw,
   Search,
   ShieldCheck,
   ShoppingBag,
+  ShoppingCart,
   Sliders,
   Sparkles,
   Stethoscope,
   Trash2,
-  Unlock,
+  Truck,
+  User,
+  Users,
   X,
 } from 'lucide-react';
 import type {
@@ -47,8 +60,15 @@ import type {
   StorefrontData,
   VisualStyle,
 } from '../data/catalog';
-import { formatPKR } from '../data/catalog';
+import {
+  formatPKR,
+  getDefaultTrackingLocation,
+  getOrderPaymentStatus,
+  getPaymentMethodLabel,
+} from '../data/catalog';
 import { KararLogoMark, ProductVisual, StarburstBadge } from './ApothecaryArt';
+import { AnimatedWordText } from './StoreAnimations';
+import { downloadOrderReceipt } from './OrderTrackingReceipt';
 
 const VISUAL_OPTIONS: { value: VisualStyle; label: string }[] = [
   { value: 'qurs', label: 'Qurs Bottle' },
@@ -87,9 +107,9 @@ function formatShortDate(iso: string): string {
   try {
     const d = new Date(iso);
     if (Number.isNaN(d.getTime())) return iso;
-    return d.toLocaleDateString('en-PK', {
-      day: '2-digit',
+    return d.toLocaleDateString('en-US', {
       month: 'short',
+      day: 'numeric',
       year: 'numeric',
     });
   } catch {
@@ -114,12 +134,112 @@ function downloadCsv(filename: string, rows: (string | number | undefined)[][]) 
   URL.revokeObjectURL(url);
 }
 
-/* ---------------- ADMIN ENTRY GATE (BEFORE WEBSITE OPENS) ---------------- */
+function BotanicalLeafBackdrop({ className = '' }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 240 180"
+      fill="none"
+      aria-hidden="true"
+      className={`pointer-events-none select-none ${className}`}
+    >
+      <path
+        d="M220 12C172 28 138 66 126 118C178 106 212 66 220 12Z"
+        fill="url(#leafGradA)"
+      />
+      <path
+        d="M214 18C184 54 156 86 130 114"
+        stroke="#4ADE80"
+        strokeOpacity="0.35"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+      />
+      <path
+        d="M150 6C116 32 98 70 100 114C138 96 156 54 150 6Z"
+        fill="url(#leafGradB)"
+      />
+      <path
+        d="M234 78C190 84 158 106 144 148C188 144 222 118 234 78Z"
+        fill="url(#leafGradB)"
+      />
+      <defs>
+        <linearGradient id="leafGradA" x1="220" y1="12" x2="126" y2="118" gradientUnits="userSpaceOnUse">
+          <stop stopColor="#4ADE80" stopOpacity="0.32" />
+          <stop offset="1" stopColor="#0D3B1F" stopOpacity="0.06" />
+        </linearGradient>
+        <linearGradient id="leafGradB" x1="180" y1="10" x2="110" y2="140" gradientUnits="userSpaceOnUse">
+          <stop stopColor="#22C55E" stopOpacity="0.24" />
+          <stop offset="1" stopColor="#092615" stopOpacity="0.04" />
+        </linearGradient>
+      </defs>
+    </svg>
+  );
+}
+
+function MiniSparkline({
+  values,
+  strokeColor,
+  gradientId,
+}: {
+  values: number[];
+  strokeColor: string;
+  gradientId: string;
+}) {
+  const safeVals = values.length >= 2 ? values : [2, 4, 3, 6, 5, 8];
+  const min = Math.min(...safeVals);
+  const max = Math.max(...safeVals);
+  const span = Math.max(1, max - min);
+  const pts = safeVals.map((v, i) => {
+    const x = (i / Math.max(1, safeVals.length - 1)) * 96 + 2;
+    const y = 34 - ((v - min) / span) * 24;
+    return [x, y] as const;
+  });
+  const linePath = pts
+    .map(([x, y], i) => (i === 0 ? `M ${x} ${y}` : `L ${x} ${y}`))
+    .join(' ');
+  const areaPath = `${linePath} L ${pts[pts.length - 1][0]} 40 L ${pts[0][0]} 40 Z`;
+
+  return (
+    <svg viewBox="0 0 100 42" className="w-24 h-10 shrink-0" aria-hidden="true">
+      <defs>
+        <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor={strokeColor} stopOpacity="0.4" />
+          <stop offset="100%" stopColor={strokeColor} stopOpacity="0" />
+        </linearGradient>
+      </defs>
+      <path d={areaPath} fill={`url(#${gradientId})`} />
+      <path
+        d={linePath}
+        fill="none"
+        stroke={strokeColor}
+        strokeWidth="2.2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+function getOrderStatusStyle(status: OrderRecord['status']): string {
+  switch (status) {
+    case 'Delivered':
+      return 'bg-[#124B29] text-[#5EEAD4] border-[#227645]';
+    case 'Dispatched via Courier':
+      return 'bg-[#123557] text-[#7DD3FC] border-[#215B91]';
+    case 'Hakeem Verified & Packed':
+      return 'bg-[#2C1A4D] text-[#D8B4FE] border-[#51318C]';
+    default:
+      return 'bg-[#422B0D] text-[#FCD34D] border-[#785119]';
+  }
+}
+
+/* ============================================================================
+   1. ADMIN LOGIN PORTAL (MATCHING DEEP EMERALD & GOLD BOTANICAL DESIGN)
+   ============================================================================ */
 interface AdminGateScreenProps {
   requiresSetup: boolean;
   strictPrivateStorefront: boolean;
   brandName: string;
-  onAuthenticated: (token: string) => void;
+  onAuthenticated: (token: string, username?: string) => void;
   onEnterPublicStorefront: () => void;
 }
 
@@ -130,11 +250,30 @@ export function AdminGateScreen({
   onAuthenticated,
   onEnterPublicStorefront,
 }: AdminGateScreenProps) {
+  const [username, setUsername] = useState<string>(() => {
+    try {
+      return window.localStorage.getItem('karar_matab_admin_user') || '';
+    } catch {
+      return '';
+    }
+  });
+  const [rememberMe, setRememberMe] = useState<boolean>(() => {
+    try {
+      return Boolean(window.localStorage.getItem('karar_matab_admin_user'));
+    } catch {
+      return true;
+    }
+  });
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [showForgotNote, setShowForgotNote] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [loginAnimPhase, setLoginAnimPhase] = useState<'idle' | 'verifying' | 'unlocked' | 'error'>('idle');
+
+  const brandFirstWord = brandName.split(' ').slice(0, 1).join(' ') || 'Karar';
+  const brandRestWords = brandName.split(' ').slice(1).join(' ') || 'Matab';
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -142,15 +281,20 @@ export function AdminGateScreen({
 
     if (requiresSetup && password.trim().length < 4) {
       setError('Password must be at least 4 characters long.');
+      setLoginAnimPhase('error');
+      window.setTimeout(() => setLoginAnimPhase('idle'), 500);
       return;
     }
 
     if (requiresSetup && password !== confirmPassword) {
       setError('Passwords do not match.');
+      setLoginAnimPhase('error');
+      window.setTimeout(() => setLoginAnimPhase('idle'), 500);
       return;
     }
 
     setSubmitting(true);
+    setLoginAnimPhase('verifying');
     try {
       const endpoint = requiresSetup ? '/api/admin/setup' : '/api/admin/login';
       const res = await fetch(endpoint, {
@@ -160,203 +304,513 @@ export function AdminGateScreen({
       });
       const data = await res.json();
       if (!res.ok) {
-        setError(data?.error || 'Authentication failed.');
+        setError(data?.error || 'Incorrect admin credentials.');
+        setLoginAnimPhase('error');
         setSubmitting(false);
+        window.setTimeout(() => setLoginAnimPhase('idle'), 520);
         return;
       }
-      setPassword('');
-      setConfirmPassword('');
-      onAuthenticated(data.token);
+
+      const cleanUser = username.trim() || 'Administrator';
+      try {
+        if (rememberMe && username.trim()) {
+          window.localStorage.setItem('karar_matab_admin_user', username.trim());
+        } else {
+          window.localStorage.removeItem('karar_matab_admin_user');
+        }
+      } catch {
+        // ignore storage errors
+      }
+
+      setLoginAnimPhase('unlocked');
+      window.setTimeout(() => {
+        setPassword('');
+        setConfirmPassword('');
+        setSubmitting(false);
+        onAuthenticated(data.token, cleanUser);
+      }, 680);
     } catch {
       setError('Unable to reach server. Please try again.');
-    } finally {
+      setLoginAnimPhase('error');
       setSubmitting(false);
+      window.setTimeout(() => setLoginAnimPhase('idle'), 520);
     }
   };
 
   return (
-    <div className="min-h-screen bg-[#FAF8F4] text-[#15241B] lg:grid lg:grid-cols-12">
-      {/* Left Brand Showcase Panel */}
-      <div className="lg:col-span-6 bg-[#014024] text-white relative overflow-hidden flex flex-col justify-between p-7 sm:p-10 lg:p-12">
-        <div
-          className="pointer-events-none absolute inset-0"
-          style={{
-            background:
-              'radial-gradient(circle at 22% 20%, rgba(229,188,74,0.16), transparent 55%), radial-gradient(circle at 85% 85%, rgba(18,90,49,0.7), transparent 60%)',
-          }}
-        />
+    <div className="min-h-screen bg-[#04190C] text-[#EEF5EF] relative overflow-hidden flex items-center justify-center p-4 sm:p-8 lg:p-10">
+      {/* Diagonal Deep Forest Emerald Lighting Beams */}
+      <div
+        className="pointer-events-none absolute inset-0"
+        style={{
+          background:
+            'radial-gradient(ellipse 75% 65% at 15% 20%, rgba(24,132,68,0.34), transparent 62%), radial-gradient(ellipse 55% 60% at 80% 78%, rgba(16,96,48,0.28), transparent 65%), linear-gradient(125deg, #03150A 0%, #072915 48%, #04170C 100%)',
+        }}
+      />
+      <BotanicalLeafBackdrop className="pointer-events-none absolute -top-4 -left-8 w-64 h-48 -scale-x-100 opacity-55" />
+      <BotanicalLeafBackdrop className="pointer-events-none absolute -top-2 -right-6 w-72 h-56 opacity-60" />
+      <BotanicalLeafBackdrop className="pointer-events-none absolute -bottom-6 -right-8 w-64 h-48 rotate-90 opacity-50" />
 
-        <div className="relative z-10 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3.5">
-            <KararLogoMark className="w-11 h-11 shrink-0" />
-            <div>
-              <div className="text-lg font-bold tracking-tight text-white">{brandName}</div>
-              <div className="text-xs text-[#C8DDD0]">Apothecary Backend Console</div>
+      {/* Main 2-Column Content Container */}
+      <div className="relative z-10 w-full max-w-6xl mx-auto grid grid-cols-1 lg:grid-cols-12 items-center gap-8 lg:gap-10">
+        {/* Left Showcase Column */}
+        <motion.div
+          initial={{ opacity: 0, x: -18 }}
+          animate={{ opacity: 1, x: 0 }}
+          transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
+          className="lg:col-span-7 flex flex-col justify-between space-y-6"
+        >
+          {/* Top Brand + Cash on Delivery Header */}
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center gap-5">
+              <div className="flex items-center gap-2.5">
+                <KararLogoMark className="w-11 h-11 shrink-0" />
+                <div className="text-2xl font-extrabold text-white leading-[1.02] tracking-tight">
+                  {brandFirstWord}
+                  <br />
+                  {brandRestWords}
+                </div>
+              </div>
+
+              <div className="hidden sm:block w-px h-10 bg-[#D7AC47]/65" aria-hidden="true" />
+
+              <div className="flex items-center gap-2.5 text-sm font-medium text-[#EBF4EC]">
+                <Truck className="w-5 h-5 text-[#ECC45E] shrink-0" />
+                <span>Cash on Delivery Nationwide</span>
+              </div>
             </div>
-          </div>
-          <span className="text-[11px] font-semibold uppercase tracking-widest text-[#E5BC4A] whitespace-nowrap">
-            Private Access
-          </span>
-        </div>
 
-        <div className="relative z-10 my-8 lg:my-0 space-y-6 max-w-lg">
-          <div className="space-y-3">
-            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[#E5BC4A]">
-              Matab Management Suite
-            </p>
-            <h1 className="text-2xl sm:text-3xl lg:text-4xl font-bold leading-[1.15] tracking-tight text-white">
-              Complete control over your Unani formulations, pricing, and orders.
-            </h1>
-            <p className="text-sm text-[#D1E3D7] leading-relaxed">
-              Manage live product inventory, hero banners, basket deals, Hakeem consultations, and storefront privacy from one secured workspace.
-            </p>
+            <div className="h-px w-full max-w-xl bg-gradient-to-r from-[#ECC45E]/85 via-[#D8AD48]/45 to-transparent" />
           </div>
 
-          <div className="hidden sm:flex items-center justify-center rounded-2xl border border-white/15 bg-[#084D2B]/70 p-6">
-            <img
-              src="/assets/extracted/hero_products.png"
-              alt="Karar Matab herbal formulations"
-              className="h-48 lg:h-56 w-auto object-contain"
+          {/* Welcome Back Headline */}
+          <div className="space-y-2 max-w-xl">
+            <AnimatedWordText
+              as="h1"
+              text="Welcome Back!"
+              highlightWords={['Back!']}
+              highlightClassName="text-[#ECC45E]"
+              stagger={0.12}
+              className="text-4xl sm:text-5xl lg:text-[54px] font-extrabold tracking-tight leading-[1.05] text-white"
             />
-          </div>
-        </div>
-
-        <div className="relative z-10 pt-6 border-t border-white/15 grid grid-cols-3 gap-4 text-xs">
-          <div>
-            <div className="font-semibold text-white">Catalog & Deals</div>
-            <div className="text-[#B8D2C2] mt-0.5">Live PKR pricing & stock</div>
-          </div>
-          <div>
-            <div className="font-semibold text-white">Order Fulfillment</div>
-            <div className="text-[#B8D2C2] mt-0.5">Courier & status tracking</div>
-          </div>
-          <div>
-            <div className="font-semibold text-white">Storefront Gate</div>
-            <div className="text-[#B8D2C2] mt-0.5">Server-verified sessions</div>
-          </div>
-        </div>
-      </div>
-
-      {/* Right Authentication Form Panel */}
-      <div className="lg:col-span-6 flex items-center justify-center p-6 sm:p-10 lg:p-16">
-        <div className="w-full max-w-md space-y-6">
-          <div className="space-y-2">
-            <div className="text-xs font-bold uppercase tracking-[0.16em] text-[#0B4624]">
-              {requiresSetup ? 'Initial Configuration' : 'Admin Verification'}
-            </div>
-            <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#14271C]">
-              {requiresSetup ? 'Claim Your Backend Portal' : 'Unlock Admin Dashboard'}
-            </h2>
-            <p className="text-sm text-[#54655A] leading-relaxed">
-              {requiresSetup
-                ? 'Set your master password once. It will be salted and hashed on the server before saving.'
-                : 'Enter your administrator password to access inventory, customer orders, and storefront settings.'}
+            <AnimatedWordText
+              as="div"
+              text="Admin Panel"
+              delay={0.22}
+              stagger={0.1}
+              className="text-2xl sm:text-[32px] font-normal text-white/95 tracking-tight"
+            />
+            <p className="text-sm sm:text-[15px] text-[#CBE0CF] leading-relaxed max-w-md pt-1">
+              Manage your store, products, orders and customers from one powerful panel.
             </p>
           </div>
 
-          <div className="rounded-xl border border-[#DFCCA0] bg-[#F7EED8]/70 p-4 flex items-start gap-3">
-            <ShieldCheck className="w-5 h-5 text-[#0B4624] shrink-0 mt-0.5" />
-            <div className="text-xs text-[#2E4034] leading-relaxed">
-              <span className="font-semibold text-[#14271C]">
-                {strictPrivateStorefront ? 'Strict Private Mode Active: ' : 'Protected Backend: '}
-              </span>
-              {strictPrivateStorefront
-                ? 'Storefront data remains locked until an administrator signs in.'
-                : 'Public visitors only see the storefront. Admin tools remain hidden behind authentication.'}
-            </div>
+          {/* 4 Feature Icon Cards */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5 max-w-xl">
+            {[
+              { icon: <BarChart3 className="w-7 h-7 text-[#ECC45E]" />, top: 'Track', bottom: 'Sales' },
+              { icon: <Package className="w-7 h-7 text-[#ECC45E]" />, top: 'Manage', bottom: 'Products' },
+              { icon: <ShoppingCart className="w-7 h-7 text-[#ECC45E]" />, top: 'View', bottom: 'Orders' },
+              { icon: <Users className="w-7 h-7 text-[#ECC45E]" />, top: 'Customers', bottom: '' },
+            ].map((feat, idx) => (
+              <motion.div
+                key={feat.top}
+                initial={{ opacity: 0, y: 16, scale: 0.94 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                transition={{ duration: 0.45, delay: 0.28 + idx * 0.07, ease: [0.16, 1, 0.3, 1] }}
+                whileHover={{ y: -3 }}
+                className="rounded-2xl bg-[#072614]/80 border border-[#527F5C]/45 px-3 py-4 flex flex-col items-center justify-center text-center gap-2.5 backdrop-blur-xs shadow-[0_10px_26px_rgba(0,0,0,0.32)]"
+              >
+                {feat.icon}
+                <div className="text-xs sm:text-[13px] font-medium text-[#EBF4EC] leading-tight">
+                  {feat.top}
+                  {feat.bottom && (
+                    <>
+                      <br />
+                      {feat.bottom}
+                    </>
+                  )}
+                </div>
+              </motion.div>
+            ))}
           </div>
 
-          <form onSubmit={handleSubmit} className="space-y-4">
-            <div>
-              <label className="block text-xs font-bold text-[#14271C] mb-1.5">
-                {requiresSetup ? 'Create Master Password' : 'Admin Password'}
-              </label>
-              <div className="relative">
-                <Lock className="w-4 h-4 text-[#6B7A6F] absolute left-3.5 top-1/2 -translate-y-1/2" />
+          {/* Bottom-Left Blended Apothecary Botanical Composition */}
+          <div className="hidden sm:block relative pt-1 max-w-xl">
+            <div className="relative flex items-end justify-start overflow-hidden rounded-2xl">
+              <div
+                className="pointer-events-none absolute inset-x-0 bottom-0 h-14 z-0 rounded-b-2xl"
+                style={{
+                  background:
+                    'radial-gradient(ellipse 85% 90% at 45% 100%, rgba(124,78,34,0.45), rgba(7,35,19,0) 75%)',
+                }}
+              />
+              <img
+                src="/assets/extracted/hero_products.png"
+                alt="Karar Matab Pure Unani Formulations"
+                referrerPolicy="no-referrer"
+                className="relative z-10 h-44 lg:h-48 w-auto object-contain drop-shadow-[0_18px_24px_rgba(0,0,0,0.55)]"
+                style={{
+                  maskImage: 'radial-gradient(ellipse 92% 90% at 50% 52%, black 62%, transparent 100%)',
+                  WebkitMaskImage:
+                    'radial-gradient(ellipse 92% 90% at 50% 52%, black 62%, transparent 100%)',
+                }}
+              />
+            </div>
+          </div>
+        </motion.div>
+
+        {/* Right Gold-Framed Admin Login Card */}
+        <div className="lg:col-span-5 flex justify-center lg:justify-end">
+          <motion.div
+            initial={{ opacity: 0, scale: 0.88, y: 26 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            transition={{ duration: 0.65, delay: 0.08, ease: [0.16, 1, 0.3, 1] }}
+            className="w-full max-w-[440px] rounded-[24px] bg-gradient-to-b from-[#072213]/95 via-[#04180D]/95 to-[#062012]/95 border border-[#D4A743]/85 p-7 sm:p-9 relative overflow-hidden"
+          >
+            {/* Rotating Subtle Glowing Border Beam */}
+            <motion.div
+              aria-hidden="true"
+              animate={{ rotate: 360 }}
+              transition={{ duration: 9, repeat: Infinity, ease: 'linear' }}
+              className="pointer-events-none absolute -inset-[45%] opacity-55"
+              style={{
+                background:
+                  'conic-gradient(from 0deg, transparent 0%, rgba(246,216,130,0.45) 12%, rgba(74,222,128,0.22) 22%, transparent 36%, transparent 100%)',
+                WebkitMask:
+                  'radial-gradient(farthest-side, transparent calc(100% - 2px), black calc(100% - 1px))',
+              }}
+            />
+
+            {/* Subtle Animated Glowing Border Halo */}
+            <motion.div
+              aria-hidden="true"
+              animate={{
+                boxShadow: [
+                  'inset 0 0 24px rgba(229,188,74,0.16), 0 0 42px rgba(229,188,74,0.2), 0 24px 60px rgba(0,0,0,0.68)',
+                  'inset 0 0 34px rgba(229,188,74,0.28), 0 0 64px rgba(229,188,74,0.34), 0 24px 60px rgba(0,0,0,0.68)',
+                  'inset 0 0 24px rgba(229,188,74,0.16), 0 0 42px rgba(229,188,74,0.2), 0 24px 60px rgba(0,0,0,0.68)',
+                ],
+              }}
+              transition={{ duration: 3.6, repeat: Infinity, ease: 'easeInOut' }}
+              className="pointer-events-none absolute inset-0 rounded-[24px]"
+            />
+
+            {/* Subtle Top Gold Glint */}
+            <div
+              className="pointer-events-none absolute top-0 inset-x-10 h-px"
+              style={{
+                background:
+                  'linear-gradient(90deg, transparent, rgba(246,216,130,0.95), transparent)',
+              }}
+            />
+
+            {/* Card Header */}
+            <div className="flex flex-col items-center text-center space-y-3">
+              <div className="flex items-center gap-3">
+                <KararLogoMark className="w-12 h-12 shrink-0" />
+                <div className="text-[26px] font-extrabold text-white leading-[1.02] tracking-tight text-left">
+                  {brandFirstWord}
+                  <br />
+                  {brandRestWords}
+                </div>
+              </div>
+
+              <div className="w-full flex items-center gap-3 pt-0.5">
+                <div className="flex-1 h-px bg-[#C89B3C]/60" />
+                <span className="text-xs font-medium text-[#ECC45E] whitespace-nowrap">
+                  Natural Healing, Better Life
+                </span>
+                <div className="flex-1 h-px bg-[#C89B3C]/60" />
+              </div>
+
+              <div className="pt-1 space-y-1">
+                <h2 className="text-2xl sm:text-[30px] font-extrabold tracking-tight leading-tight">
+                  <span className="text-white">{requiresSetup ? 'Admin ' : 'Admin '}</span>
+                  <span className="text-[#ECC45E]">{requiresSetup ? 'Setup' : 'Login'}</span>
+                </h2>
+                <p className="text-xs sm:text-[13px] text-[#D2E2D5]">
+                  {requiresSetup
+                    ? 'Set your master password once to activate admin controls'
+                    : 'Enter your credentials to access admin panel'}
+                </p>
+              </div>
+            </div>
+
+            {/* Login Form */}
+            <form onSubmit={handleSubmit} className="mt-6 space-y-4">
+              {/* Username Input */}
+              <div className="rounded-xl bg-[#072112]/90 border border-[#3E6A49]/65 focus-within:border-[#ECC45E] flex items-center transition-colors">
+                <div className="pl-3.5 pr-3 flex items-center gap-3 shrink-0">
+                  <User className="w-4 h-4 text-[#ECC45E]" />
+                  <div className="w-px h-5 bg-[#3E6A49]/65" aria-hidden="true" />
+                </div>
+                <input
+                  type="text"
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
+                  placeholder="Enter admin username"
+                  aria-label="Admin username"
+                  className="w-full py-3.5 pr-4 bg-transparent text-sm text-white placeholder-[#7EA087] focus:outline-none"
+                />
+              </div>
+
+              {/* Password Input */}
+              <div className="rounded-xl bg-[#072112]/90 border border-[#3E6A49]/65 focus-within:border-[#ECC45E] flex items-center transition-colors">
+                <div className="pl-3.5 pr-3 flex items-center gap-3 shrink-0">
+                  <Lock className="w-4 h-4 text-[#ECC45E]" />
+                  <div className="w-px h-5 bg-[#3E6A49]/65" aria-hidden="true" />
+                </div>
                 <input
                   required
                   type={showPassword ? 'text' : 'password'}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Enter admin password"
+                  placeholder={requiresSetup ? 'Create master password' : 'Enter password'}
+                  aria-label="Admin password"
                   autoFocus
-                  className="w-full pl-10 pr-20 py-3 text-sm rounded-lg bg-white border border-[#CFD8D0] text-[#15241B] focus:outline-none focus:border-[#0B4624] focus:ring-2 focus:ring-[#0B4624]/10 transition-colors"
+                  className="flex-1 min-w-0 py-3.5 bg-transparent text-sm text-white placeholder-[#7EA087] focus:outline-none"
                 />
                 <button
                   type="button"
                   onClick={() => setShowPassword((s) => !s)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 inline-flex items-center gap-1 text-xs font-semibold text-[#0B4624] hover:text-[#125A31] cursor-pointer whitespace-nowrap"
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  className="px-3.5 py-2 text-[#ECC45E] hover:text-[#F6D882] transition-colors cursor-pointer shrink-0"
                 >
-                  {showPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                  <span>{showPassword ? 'Hide' : 'Show'}</span>
+                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
               </div>
-            </div>
 
-            {requiresSetup && (
-              <div>
-                <label className="block text-xs font-bold text-[#14271C] mb-1.5">
-                  Confirm Master Password
-                </label>
-                <div className="relative">
-                  <Lock className="w-4 h-4 text-[#6B7A6F] absolute left-3.5 top-1/2 -translate-y-1/2" />
+              {/* Setup Confirm Password */}
+              {requiresSetup && (
+                <div className="rounded-xl bg-[#072112]/90 border border-[#3E6A49]/65 focus-within:border-[#ECC45E] flex items-center transition-colors">
+                  <div className="pl-3.5 pr-3 flex items-center gap-3 shrink-0">
+                    <Lock className="w-4 h-4 text-[#ECC45E]" />
+                    <div className="w-px h-5 bg-[#3E6A49]/65" aria-hidden="true" />
+                  </div>
                   <input
                     required
                     type={showPassword ? 'text' : 'password'}
                     value={confirmPassword}
                     onChange={(e) => setConfirmPassword(e.target.value)}
-                    placeholder="Re-enter password"
-                    className="w-full pl-10 pr-3.5 py-3 text-sm rounded-lg bg-white border border-[#CFD8D0] text-[#15241B] focus:outline-none focus:border-[#0B4624] focus:ring-2 focus:ring-[#0B4624]/10 transition-colors"
+                    placeholder="Confirm master password"
+                    aria-label="Confirm master password"
+                    className="w-full py-3.5 pr-4 bg-transparent text-sm text-white placeholder-[#7EA087] focus:outline-none"
                   />
                 </div>
+              )}
+
+              {/* Remember me & Forgot Password */}
+              <div className="flex items-center justify-between gap-2 text-xs pt-0.5">
+                <button
+                  type="button"
+                  onClick={() => setRememberMe((r) => !r)}
+                  className="inline-flex items-center gap-2 text-[#E4EFE6] cursor-pointer select-none"
+                >
+                  <span
+                    className={`w-4 h-4 rounded-[4px] flex items-center justify-center transition-colors ${
+                      rememberMe
+                        ? 'bg-[#ECC45E] text-[#081A0E]'
+                        : 'bg-[#072112] border border-[#4D7B57]'
+                    }`}
+                  >
+                    {rememberMe && <Check className="w-3 h-3 stroke-[3]" />}
+                  </span>
+                  <span>Remember me</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setShowForgotNote((v) => !v)}
+                  className="font-medium text-[#ECC45E] hover:underline cursor-pointer"
+                >
+                  Forgot Password?
+                </button>
               </div>
-            )}
 
-            {error && (
-              <div className="p-3.5 rounded-lg bg-[#FDF0EE] border border-[#F2C6BE] text-xs font-semibold text-[#B92B1D] flex items-center gap-2">
-                <AlertCircle className="w-4 h-4 shrink-0" />
-                <span>{error}</span>
-              </div>
-            )}
+              {showForgotNote && (
+                <div className="p-3 rounded-xl bg-[#0A2917] border border-[#2C613F] text-[11px] text-[#C6DEC9] leading-relaxed">
+                  Admin passcode is verified securely on the server. Update it via your{' '}
+                  <span className="font-semibold text-[#ECC45E]">ADMIN_PASSCODE</span> environment
+                  secret or inside Admin Settings once signed in. Page refresh always locks the panel again.
+                </div>
+              )}
 
-            <button
-              type="submit"
-              disabled={submitting}
-              className="w-full py-3.5 rounded-lg bg-[#0B4624] hover:bg-[#125A31] disabled:opacity-60 text-white text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
-            >
-              <Unlock className="w-4 h-4 text-[#E5BC4A]" />
-              <span>
-                {submitting
-                  ? 'Verifying Credentials...'
-                  : requiresSetup
-                    ? 'Activate & Open Backend'
-                    : 'Sign In to Admin Console'}
-              </span>
-            </button>
-          </form>
+              {error && (
+                <div className="p-3 rounded-xl bg-[#2D1313] border border-[#682727] text-xs font-semibold text-[#FCA5A5] flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                  <span>{error}</span>
+                </div>
+              )}
 
-          {!strictPrivateStorefront && (
-            <div className="pt-5 border-t border-[#E4DDD0] flex items-center justify-between gap-3">
-              <span className="text-xs text-[#647569]">Visiting as a customer?</span>
-              <button
-                type="button"
-                onClick={onEnterPublicStorefront}
-                className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0B4624] hover:underline cursor-pointer whitespace-nowrap shrink-0"
+              {/* Primary Gold Gradient Animated Login Button */}
+              <motion.button
+                type="submit"
+                disabled={submitting}
+                whileHover={!submitting ? { scale: 1.02, boxShadow: '0 14px 34px rgba(229,188,74,0.42)' } : undefined}
+                whileTap={!submitting ? { scale: 0.97 } : undefined}
+                style={{
+                  backgroundSize: '240% 100%',
+                  backgroundImage:
+                    loginAnimPhase === 'unlocked'
+                      ? 'linear-gradient(110deg, #22C55E 0%, #16A34A 45%, #E5BC4A 100%)'
+                      : 'linear-gradient(110deg, #F5D576 0%, #D9A736 35%, #FCE38A 55%, #C8942B 85%, #F0CA65 100%)',
+                }}
+                animate={
+                  loginAnimPhase === 'error'
+                    ? { x: [0, -9, 9, -6, 6, -3, 3, 0] }
+                    : loginAnimPhase === 'unlocked'
+                      ? {
+                          scale: [1, 1.04, 1],
+                          backgroundPosition: ['0% 50%', '100% 50%'],
+                          boxShadow: [
+                            '0 10px 28px rgba(229,188,74,0.28)',
+                            '0 0 42px rgba(74,222,128,0.68)',
+                            '0 12px 30px rgba(229,188,74,0.4)',
+                          ],
+                        }
+                      : {
+                          x: 0,
+                          backgroundPosition: ['0% 50%', '100% 50%', '0% 50%'],
+                        }
+                }
+                transition={
+                  loginAnimPhase === 'error'
+                    ? { duration: 0.42 }
+                    : loginAnimPhase === 'unlocked'
+                      ? { duration: 0.45 }
+                      : { backgroundPosition: { duration: 4.5, repeat: Infinity, ease: 'easeInOut' } }
+                }
+                className={`group relative overflow-hidden w-full py-3.5 rounded-xl text-sm sm:text-[15px] font-bold inline-flex items-center justify-center gap-2.5 transition-colors cursor-pointer ${
+                  loginAnimPhase === 'unlocked'
+                    ? 'text-white'
+                    : 'text-[#081A0E] shadow-[0_10px_28px_rgba(229,188,74,0.3)]'
+                } ${submitting && loginAnimPhase !== 'unlocked' ? 'opacity-95' : ''}`}
               >
-                <span>Open Public Storefront</span>
-                <ArrowRight className="w-3.5 h-3.5" />
-              </button>
+                {/* Subtle Ambient Moving Shine Across Button */}
+                <motion.span
+                  aria-hidden="true"
+                  initial={{ x: '-140%' }}
+                  animate={{ x: ['-140%', '260%'] }}
+                  transition={
+                    loginAnimPhase === 'verifying'
+                      ? { repeat: Infinity, duration: 0.9, ease: 'linear' }
+                      : { repeat: Infinity, repeatDelay: 2.6, duration: 1.25, ease: 'easeInOut' }
+                  }
+                  className="pointer-events-none absolute inset-y-0 left-0 w-1/3 -skew-x-20 bg-gradient-to-r from-transparent via-white/38 to-transparent"
+                />
+
+                {/* Smooth Hover Light Sweep */}
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-y-0 left-0 w-1/2 -translate-x-[140%] -skew-x-20 bg-gradient-to-r from-transparent via-white/50 to-transparent group-hover:translate-x-[260%] transition-transform duration-700 ease-out"
+                />
+
+                {/* Unlock Burst Wave */}
+                <AnimatePresence>
+                  {loginAnimPhase === 'unlocked' && (
+                    <motion.span
+                      key="unlock-burst"
+                      aria-hidden="true"
+                      initial={{ scale: 0.2, opacity: 0.7 }}
+                      animate={{ scale: 3.2, opacity: 0 }}
+                      exit={{ opacity: 0 }}
+                      transition={{ duration: 0.65, ease: [0.16, 1, 0.3, 1] }}
+                      className="pointer-events-none absolute w-24 h-24 rounded-full bg-white/40"
+                    />
+                  )}
+                </AnimatePresence>
+
+                <span className="relative z-10 inline-flex items-center gap-2.5">
+                  <AnimatePresence mode="wait" initial={false}>
+                    {loginAnimPhase === 'verifying' ? (
+                      <motion.span
+                        key="icon-verifying"
+                        initial={{ opacity: 0, scale: 0.6 }}
+                        animate={{ opacity: 1, scale: 1, rotate: 360 }}
+                        exit={{ opacity: 0, scale: 0.6 }}
+                        transition={{
+                          rotate: { repeat: Infinity, duration: 0.9, ease: 'linear' },
+                          duration: 0.2,
+                        }}
+                        className="w-5 h-5 rounded-full border-2 border-[#081A0E]/30 border-t-[#081A0E] inline-block"
+                      />
+                    ) : loginAnimPhase === 'unlocked' ? (
+                      <motion.span
+                        key="icon-unlocked"
+                        initial={{ opacity: 0, scale: 0.4, rotate: -30 }}
+                        animate={{ opacity: 1, scale: [0.4, 1.25, 1], rotate: 0 }}
+                        transition={{ duration: 0.35 }}
+                        className="inline-flex items-center"
+                      >
+                        <CheckCircle2 className="w-5 h-5 stroke-[2.5]" />
+                      </motion.span>
+                    ) : (
+                      <motion.span
+                        key="icon-idle"
+                        initial={{ opacity: 0, x: -4 }}
+                        animate={{ opacity: 1, x: 0 }}
+                        exit={{ opacity: 0, x: 4 }}
+                        className="inline-flex items-center"
+                      >
+                        <LogIn className="w-4 h-4 stroke-[2.3]" />
+                      </motion.span>
+                    )}
+                  </AnimatePresence>
+
+                  <span>
+                    {loginAnimPhase === 'verifying'
+                      ? 'Unlocking Admin Vault...'
+                      : loginAnimPhase === 'unlocked'
+                        ? 'Access Granted · Opening...'
+                        : requiresSetup
+                          ? 'Activate & Login'
+                          : 'Login to Dashboard'}
+                  </span>
+                </span>
+              </motion.button>
+            </form>
+
+            {/* Back to Public Website */}
+            {!strictPrivateStorefront && (
+              <div className="mt-4 text-center">
+                <button
+                  type="button"
+                  onClick={onEnterPublicStorefront}
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#9EC1A8] hover:text-[#ECC45E] transition-colors cursor-pointer"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                  <span>Back to {brandName} Store</span>
+                </button>
+              </div>
+            )}
+
+            {/* Bottom Gold Leaf Divider & Copyright */}
+            <div className="mt-6 space-y-3">
+              <div className="flex items-center gap-3">
+                <div className="flex-1 h-px bg-[#C89B3C]/45" />
+                <Leaf className="w-3.5 h-3.5 text-[#ECC45E]" />
+                <div className="flex-1 h-px bg-[#C89B3C]/45" />
+              </div>
+              <div className="text-center text-xs text-[#D2E2D5]">
+                &copy; {new Date().getFullYear()} {brandName}{' '}
+                <span className="text-[#5C7E65] mx-1">|</span>{' '}
+                <span className="text-[#ECC45E] font-medium">Admin Panel</span>
+              </div>
             </div>
-          )}
+          </motion.div>
         </div>
       </div>
     </div>
   );
 }
 
-/* ---------------- FULL ADMIN BACKEND DASHBOARD ---------------- */
+/* ============================================================================
+   2. EMERALD & GOLD UNANI ADMIN DASHBOARD
+   ============================================================================ */
 interface AdminDashboardProps {
   token: string;
+  adminUsername?: string;
   onLogout: () => void;
   onPreviewStorefront: () => void;
   onStorefrontUpdated: (data: StorefrontData) => void;
@@ -373,6 +827,7 @@ type AdminTab =
 
 export function AdminDashboard({
   token,
+  adminUsername = 'Administrator',
   onLogout,
   onPreviewStorefront,
   onStorefrontUpdated,
@@ -390,7 +845,15 @@ export function AdminDashboard({
   const [newsletter, setNewsletter] = useState<NewsletterSubscriber[]>([]);
   const [usingEnvPasscode, setUsingEnvPasscode] = useState(false);
 
-  // Products filters & editor state
+  // Header search & notifications dropdown
+  const [commandSearch, setCommandSearch] = useState('');
+  const [notifOpen, setNotifOpen] = useState(false);
+
+  // Chart mode & hover index
+  const [chartMode, setChartMode] = useState<'catalog' | 'orders'>('catalog');
+  const [hoveredPointIdx, setHoveredPointIdx] = useState<number | null>(null);
+
+  // Products filters & slide-over drawer
   const [productSearch, setProductSearch] = useState('');
   const [productCategoryFilter, setProductCategoryFilter] = useState<string>('all');
   const [productSectionFilter, setProductSectionFilter] = useState<string>('all');
@@ -403,6 +866,7 @@ export function AdminDashboard({
   const [orderSearch, setOrderSearch] = useState('');
   const [orderStatusFilter, setOrderStatusFilter] = useState<'all' | OrderRecord['status']>('all');
   const [expandedOrderRef, setExpandedOrderRef] = useState<string | null>(null);
+  const [locationDrafts, setLocationDrafts] = useState<Record<string, string>>({});
 
   // Consultations & newsletter filters
   const [consultFilter, setConsultFilter] = useState<'all' | 'Pending' | 'Reviewed'>('all');
@@ -428,6 +892,14 @@ export function AdminDashboard({
   const [confirmNewPassword, setConfirmNewPassword] = useState('');
   const [showSecurityPasswords, setShowSecurityPasswords] = useState(false);
 
+  const todayFormatted = useMemo(() => {
+    return new Date().toLocaleDateString('en-US', {
+      month: 'long',
+      day: 'numeric',
+      year: 'numeric',
+    });
+  }, []);
+
   const authHeaders = () => ({
     'Content-Type': 'application/json',
     Authorization: `Bearer ${token}`,
@@ -451,6 +923,7 @@ export function AdminDashboard({
     try {
       const res = await fetch('/api/admin/dashboard', {
         headers: { Authorization: `Bearer ${token}` },
+        cache: 'no-store',
       });
       if (res.status === 401) {
         onLogout();
@@ -483,23 +956,107 @@ export function AdminDashboard({
     loadDashboard();
   }, [token]);
 
-  /* -------- Computed Metrics & Filtered Views -------- */
+  /* -------- Computed Real Metrics, Sparklines & Chart Series -------- */
   const metrics = useMemo(() => {
     const totalRevenue = orders.reduce((sum, o) => sum + (Number(o.total) || 0), 0);
     const activeOrders = orders.filter((o) => o.status !== 'Delivered').length;
     const deliveredOrders = orders.filter((o) => o.status === 'Delivered').length;
     const pendingConsults = consultations.filter((c) => c.status === 'Pending').length;
     const productsList = storefront?.products || [];
-    const bestsellersCount = productsList.filter((p) => p.section === 'bestseller').length;
+    const totalUnitsSold = productsList.reduce((sum, p) => sum + (Number(p.soldCount) || 0), 0);
+    const catalogSoldValue = productsList.reduce(
+      (sum, p) => sum + (Number(p.soldCount) || 0) * (Number(p.price) || 0),
+      0
+    );
+    const avgOrderValue = orders.length > 0 ? Math.round(totalRevenue / orders.length) : 0;
+    const totalAlerts = activeOrders + pendingConsults;
+
     return {
       totalRevenue,
       activeOrders,
       deliveredOrders,
       pendingConsults,
       totalProducts: productsList.length,
-      bestsellersCount,
+      totalUnitsSold,
+      catalogSoldValue,
+      avgOrderValue,
+      totalAlerts,
     };
   }, [orders, consultations, storefront]);
+
+  const topSellingProducts = useMemo(() => {
+    return [...(storefront?.products || [])]
+      .sort((a, b) => (Number(b.soldCount) || 0) - (Number(a.soldCount) || 0))
+      .slice(0, 3);
+  }, [storefront?.products]);
+
+  const chartSeries = useMemo(() => {
+    if (chartMode === 'orders' && orders.length > 0) {
+      // Group real orders into chronological points (last 6 orders or monthly totals)
+      const now = new Date();
+      const months: { label: string; key: string; value: number; subtitle: string }[] = [];
+      for (let i = 5; i >= 0; i--) {
+        const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+        const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+        const label = d.toLocaleDateString('en-US', { month: 'short' });
+        months.push({ label, key, value: 0, subtitle: '0 orders' });
+      }
+      for (const o of orders) {
+        const d = new Date(o.createdAt);
+        if (Number.isNaN(d.getTime())) continue;
+        const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+        const bucket = months.find((m) => m.key === key);
+        if (bucket) {
+          bucket.value += Number(o.total) || 0;
+        }
+      }
+      for (const m of months) {
+        const count = orders.filter((o) => {
+          const d = new Date(o.createdAt);
+          if (Number.isNaN(d.getTime())) return false;
+          const k = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+          return k === m.key;
+        }).length;
+        m.subtitle = `${count} ${count === 1 ? 'order' : 'orders'}`;
+      }
+      return months.map((m) => ({
+        label: m.label,
+        value: m.value,
+        caption: `${m.label} · ${m.subtitle}`,
+      }));
+    }
+
+    // Catalog Performance Curve: real top 6 formulations' cumulative sales value
+    const topSix = [...(storefront?.products || [])]
+      .sort((a, b) => (Number(b.soldCount) || 0) - (Number(a.soldCount) || 0))
+      .slice(0, 6);
+    if (topSix.length === 0) {
+      return [];
+    }
+    return topSix.map((p) => ({
+      label: p.name.split('(')[0].trim().split(' ').slice(0, 2).join(' '),
+      value: (Number(p.soldCount) || 0) * (Number(p.price) || 0),
+      caption: `${p.name} (${p.soldCount} sold)`,
+    }));
+  }, [chartMode, orders, storefront?.products]);
+
+  const sparklines = useMemo(() => {
+    const prods = storefront?.products || [];
+    const salesPts = prods.slice(0, 6).map((p) => Number(p.soldCount) || 1);
+    const revPts = prods.slice(0, 6).map((p) => (Number(p.soldCount) || 1) * (Number(p.price) || 1));
+    const orderPts =
+      orders.length >= 2
+        ? orders.slice(0, 6).reverse().map((o) => Number(o.total) || 1)
+        : [1, 2, 1, 3, 2, Math.max(2, orders.length + 1)];
+    const communityPts = [
+      Math.max(1, consultations.length),
+      Math.max(2, newsletter.length),
+      Math.max(2, consultations.length + 1),
+      Math.max(3, newsletter.length + 2),
+      Math.max(2, consultations.length + newsletter.length),
+    ];
+    return { salesPts, revPts, orderPts, communityPts };
+  }, [storefront?.products, orders, consultations.length, newsletter.length]);
 
   const filteredProducts = useMemo(() => {
     const list = storefront?.products || [];
@@ -549,6 +1106,26 @@ export function AdminDashboard({
   const activeArticle = useMemo(() => {
     return blogDraft.find((a) => a.id === activeArticleId) || blogDraft[0] || null;
   }, [blogDraft, activeArticleId]);
+
+  const quickSearchResults = useMemo(() => {
+    const q = commandSearch.trim().toLowerCase();
+    if (!q) return null;
+    const matchedProducts = (storefront?.products || [])
+      .filter((p) => p.name.toLowerCase().includes(q) || p.subtitle.toLowerCase().includes(q))
+      .slice(0, 4);
+    const matchedOrders = orders
+      .filter(
+        (o) =>
+          o.orderRef.toLowerCase().includes(q) ||
+          o.customerName.toLowerCase().includes(q) ||
+          o.phone.toLowerCase().includes(q)
+      )
+      .slice(0, 3);
+    const matchedConsults = consultations
+      .filter((c) => c.name.toLowerCase().includes(q) || c.concern.toLowerCase().includes(q))
+      .slice(0, 3);
+    return { matchedProducts, matchedOrders, matchedConsults };
+  }, [commandSearch, storefront?.products, orders, consultations]);
 
   /* -------- Actions -------- */
   const openNewProduct = () => {
@@ -608,7 +1185,7 @@ export function AdminDashboard({
       setStorefront(data.storefront);
       onStorefrontUpdated(data.storefront);
       setEditingProduct(null);
-      flashSuccess(isNewProduct ? 'New product added to storefront.' : 'Product updated.');
+      flashSuccess(isNewProduct ? 'New formulation published to storefront.' : 'Product saved.');
     } catch {
       flashError('Network error saving product.');
     } finally {
@@ -654,7 +1231,7 @@ export function AdminDashboard({
       }
       setStorefront(data.storefront);
       onStorefrontUpdated(data.storefront);
-      flashSuccess('Hero banner slides updated live.');
+      flashSuccess('Hero banner slides synced live.');
     } catch {
       flashError('Network error saving hero slides.');
     } finally {
@@ -749,7 +1326,7 @@ export function AdminDashboard({
       setStorefront(data.storefront);
       setSettingsDraft(data.storefront.settings);
       onStorefrontUpdated(data.storefront);
-      flashSuccess('Store settings saved.');
+      flashSuccess('Storefront & gate settings saved.');
     } catch {
       flashError('Network error saving settings.');
     } finally {
@@ -757,22 +1334,36 @@ export function AdminDashboard({
     }
   };
 
-  const handleOrderStatus = async (orderRef: string, status: OrderRecord['status']) => {
+  const handleOrderUpdate = async (
+    orderRef: string,
+    updates: {
+      status?: OrderRecord['status'];
+      paymentStatus?: 'Paid' | 'Pending';
+      trackingLocation?: string;
+    },
+    successText?: string
+  ) => {
     try {
       const res = await fetch(`/api/admin/orders/${encodeURIComponent(orderRef)}`, {
         method: 'PATCH',
         headers: authHeaders(),
-        body: JSON.stringify({ status }),
+        body: JSON.stringify(updates),
       });
       const data = await res.json();
       if (!res.ok) {
-        flashError(data?.error || 'Could not update order status.');
+        flashError(data?.error || 'Could not update order.');
         return;
       }
-      setOrders((prev) => prev.map((o) => (o.orderRef === orderRef ? data.order : o)));
-      flashSuccess(`Order ${orderRef} marked as ${status}.`);
+      if (data.order) {
+        setOrders((prev) => prev.map((o) => (o.orderRef === orderRef ? data.order : o)));
+        setLocationDrafts((prev) => ({
+          ...prev,
+          [orderRef]: data.order.trackingLocation || '',
+        }));
+      }
+      flashSuccess(successText || `Order #${orderRef} updated.`);
     } catch {
-      flashError('Failed to update order status.');
+      flashError('Failed to update order.');
     }
   };
 
@@ -788,7 +1379,9 @@ export function AdminDashboard({
         flashError(data?.error || 'Could not update consultation.');
         return;
       }
-      setConsultations((prev) => prev.map((c) => (c.id === id ? data.consultation : c)));
+      if (data.consultation) {
+        setConsultations((prev) => prev.map((c) => (c.id === id ? data.consultation : c)));
+      }
       flashSuccess(`Consultation marked as ${status}.`);
     } catch {
       flashError('Failed to update consultation.');
@@ -820,9 +1413,9 @@ export function AdminDashboard({
       setCurrentPassword('');
       setNewPassword('');
       setConfirmNewPassword('');
-      flashSuccess('Admin password updated securely.');
+      flashSuccess('Admin master passcode updated.');
     } catch {
-      flashError('Failed to update password.');
+      flashError('Failed to update passcode.');
     } finally {
       setSaving(false);
     }
@@ -859,177 +1452,413 @@ export function AdminDashboard({
     id: AdminTab;
     label: string;
     icon: React.ReactNode;
-    count?: number;
+    badgeCount?: number;
   }[] = [
-    { id: 'overview', label: 'Overview', icon: <LayoutDashboard className="w-4 h-4" /> },
-    {
-      id: 'products',
-      label: 'Products',
-      icon: <Package className="w-4 h-4" />,
-      count: metrics.totalProducts,
-    },
+    { id: 'overview', label: 'Dashboard', icon: <LayoutDashboard className="w-4 h-4" /> },
+    { id: 'products', label: 'Products', icon: <Package className="w-4 h-4" /> },
     { id: 'hero', label: 'Hero & Deals', icon: <Sparkles className="w-4 h-4" /> },
     {
       id: 'orders',
       label: 'Orders',
       icon: <ShoppingBag className="w-4 h-4" />,
-      count: metrics.activeOrders,
+      badgeCount: metrics.activeOrders,
     },
     {
       id: 'consults',
-      label: 'Consults & Email',
+      label: 'Customers & Consults',
       icon: <Stethoscope className="w-4 h-4" />,
-      count: metrics.pendingConsults,
+      badgeCount: metrics.pendingConsults,
     },
     { id: 'blog', label: 'Hikmat Blog', icon: <BookOpen className="w-4 h-4" /> },
-    { id: 'settings', label: 'Settings & Security', icon: <Sliders className="w-4 h-4" /> },
+    { id: 'settings', label: 'Settings', icon: <Sliders className="w-4 h-4" /> },
   ];
-
-  const activeNavLabel = navItems.find((n) => n.id === tab)?.label || 'Overview';
 
   const switchTab = (next: AdminTab) => {
     setTab(next);
     setMobileMenuOpen(false);
+    setCommandSearch('');
+    setNotifOpen(false);
   };
 
+  // Compute SVG line/area curve coordinates for the Sales Overview chart
+  const chartGeometry = useMemo(() => {
+    const vals = chartSeries.map((c) => c.value);
+    const maxVal = Math.max(1000, ...vals);
+    const stepTop = Math.ceil(maxVal / 4);
+    const yMax = stepTop * 4;
+    const width = 640;
+    const height = 220;
+    const padX = 48;
+    const padRight = 24;
+    const padTop = 24;
+    const padBottom = 34;
+    const plotW = width - padX - padRight;
+    const plotH = height - padTop - padBottom;
+
+    const points = chartSeries.map((item, idx) => {
+      const x =
+        chartSeries.length === 1
+          ? padX + plotW / 2
+          : padX + (idx / (chartSeries.length - 1)) * plotW;
+      const y = padTop + plotH - (item.value / Math.max(1, yMax)) * plotH;
+      return { ...item, x, y, idx };
+    });
+
+    // Build smooth cubic bezier SVG path
+    let lineD = '';
+    if (points.length > 0) {
+      lineD = `M ${points[0].x} ${points[0].y}`;
+      for (let i = 0; i < points.length - 1; i++) {
+        const p0 = points[i];
+        const p1 = points[i + 1];
+        const cx = (p0.x + p1.x) / 2;
+        lineD += ` C ${cx} ${p0.y}, ${cx} ${p1.y}, ${p1.x} ${p1.y}`;
+      }
+    }
+    const areaD =
+      points.length > 0
+        ? `${lineD} L ${points[points.length - 1].x} ${padTop + plotH} L ${points[0].x} ${
+            padTop + plotH
+          } Z`
+        : '';
+
+    const yTicks = [0, stepTop, stepTop * 2, stepTop * 3, stepTop * 4].map((val) => ({
+      val,
+      label: val >= 1000 ? `${Math.round(val / 1000)}k` : String(val),
+      y: padTop + plotH - (val / Math.max(1, yMax)) * plotH,
+    }));
+
+    const peakIdx =
+      points.length > 0
+        ? points.reduce((best, p, idx) => (p.value > points[best].value ? idx : best), 0)
+        : 0;
+
+    return { width, height, padX, plotW, padTop, plotH, points, lineD, areaD, yTicks, peakIdx };
+  }, [chartSeries]);
+
+  const activeHighlightIdx = hoveredPointIdx ?? chartGeometry.peakIdx;
+  const activeHighlightPoint = chartGeometry.points[activeHighlightIdx] || null;
+
   return (
-    <div className="min-h-screen bg-[#F6F7F5] text-[#15241B] flex">
+    <div className="min-h-screen bg-gradient-to-br from-[#06180D] via-[#04120A] to-[#081F12] text-[#EDF4EE] flex relative overflow-x-hidden">
+      {/* Subtle Background Botanical Leaf Accents */}
+      <BotanicalLeafBackdrop className="fixed top-0 right-6 w-80 h-60 opacity-40 z-0" />
+
       {/* Mobile Sidebar Backdrop */}
       {mobileMenuOpen && (
         <div
-          className="fixed inset-0 z-40 bg-black/40 lg:hidden"
+          className="fixed inset-0 z-40 bg-black/65 lg:hidden"
           onClick={() => setMobileMenuOpen(false)}
         />
       )}
 
-      {/* Left Sidebar Navigation */}
+      {/* Left Deep Emerald Botanical Sidebar */}
       <aside
-        className={`fixed inset-y-0 left-0 z-50 w-64 bg-white border-r border-[#E2E6E2] flex flex-col transition-transform duration-200 lg:static lg:translate-x-0 ${
+        className={`fixed inset-y-0 left-0 z-50 w-64 bg-gradient-to-b from-[#092213] via-[#06180D] to-[#04120A] border-r border-[#163B23] flex flex-col justify-between transition-transform duration-200 lg:static lg:translate-x-0 overflow-hidden ${
           mobileMenuOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
-        <div className="h-16 px-5 border-b border-[#E2E6E2] flex items-center justify-between gap-2 shrink-0">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <KararLogoMark className="w-9 h-9 shrink-0" />
-            <div className="min-w-0">
-              <div className="text-sm font-bold text-[#14271C] truncate">
+        <BotanicalLeafBackdrop className="absolute -bottom-8 -left-10 w-56 h-44 rotate-180 opacity-45" />
+
+        {/* Brand Block */}
+        <div className="relative z-10 flex flex-col flex-1 min-h-0">
+          <div className="px-5 pt-6 pb-5 border-b border-[#14351F] flex items-center justify-between gap-2">
+            <div className="flex flex-col items-center text-center w-full">
+              <div className="w-12 h-12 rounded-2xl bg-[#0D2E1A] border border-[#235837] flex items-center justify-center shadow-[0_6px_20px_rgba(34,197,94,0.16)]">
+                <KararLogoMark className="w-8 h-8" />
+              </div>
+              <div className="text-xl font-bold tracking-tight text-[#E5BC4A] mt-2">
                 {storefront?.settings.brandName || 'Karar Matab'}
               </div>
-              <div className="text-[11px] text-[#647569] truncate">Admin Workspace</div>
+              <div className="text-[11px] font-medium text-[#A2C1AC]">
+                Unani Store · Natural Healing
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(false)}
+              className="lg:hidden absolute right-3 top-3 p-1.5 rounded-lg text-[#92B59D] hover:bg-[#11311D] cursor-pointer"
+              aria-label="Close sidebar"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          {/* Navigation Links */}
+          <nav className="flex-1 overflow-y-auto px-3.5 py-4 space-y-1.5">
+            {navItems.map((item) => {
+              const active = tab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => switchTab(item.id)}
+                  className={`w-full px-3.5 py-2.5 rounded-xl text-xs font-semibold flex items-center justify-between gap-2 transition-all cursor-pointer whitespace-nowrap ${
+                    active
+                      ? 'bg-gradient-to-r from-[#E8BE54] via-[#D8A83B] to-[#C28E27] text-[#081A0E] font-bold shadow-[0_6px_18px_rgba(229,188,74,0.25)]'
+                      : 'text-[#C2DAC9] hover:bg-[#0D2B19] hover:text-white'
+                  }`}
+                >
+                  <span className="inline-flex items-center gap-2.5 min-w-0">
+                    <span className={active ? 'text-[#081A0E]' : 'text-[#E5BC4A]'}>{item.icon}</span>
+                    <span className="truncate">{item.label}</span>
+                  </span>
+                  {typeof item.badgeCount === 'number' && item.badgeCount > 0 && (
+                    <span
+                      className={`min-w-5 h-5 px-1.5 rounded-full text-[11px] font-bold inline-flex items-center justify-center tabular-nums ${
+                        active
+                          ? 'bg-[#081A0E] text-[#E5BC4A]'
+                          : 'bg-[#DC2626] text-white'
+                      }`}
+                    >
+                      {item.badgeCount}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+
+            <div className="pt-2 mt-2 border-t border-[#14351F] space-y-1">
+              <button
+                type="button"
+                onClick={onPreviewStorefront}
+                className="w-full px-3.5 py-2.5 rounded-xl text-xs font-semibold text-[#C2DAC9] hover:bg-[#0D2B19] hover:text-white flex items-center justify-between gap-2 cursor-pointer whitespace-nowrap"
+              >
+                <span className="inline-flex items-center gap-2.5">
+                  <Eye className="w-4 h-4 text-[#4ADE80]" />
+                  <span>Website Control</span>
+                </span>
+                <ExternalLink className="w-3.5 h-3.5 text-[#7CA289]" />
+              </button>
+              <button
+                type="button"
+                onClick={onLogout}
+                className="w-full px-3.5 py-2.5 rounded-xl text-xs font-semibold text-[#FCA5A5] hover:bg-[#2A1313] flex items-center gap-2.5 cursor-pointer whitespace-nowrap"
+              >
+                <LogOut className="w-4 h-4" />
+                <span>Logout</span>
+              </button>
+            </div>
+          </nav>
+
+          {/* Bottom Brand Card */}
+          <div className="p-3.5 shrink-0">
+            <div className="rounded-xl border border-[#245232] bg-[#082012]/90 px-3.5 py-2.5 text-center">
+              <div className="text-[11px] font-semibold text-[#E5BC4A]">
+                {storefront?.settings.brandName || 'Karar Matab'}
+              </div>
+              <div className="text-[10px] text-[#8EB098] mt-0.5">
+                Protected Admin Portal
+              </div>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={() => setMobileMenuOpen(false)}
-            className="lg:hidden p-1.5 rounded-md text-[#54655A] hover:bg-[#F1F3F1] cursor-pointer"
-            aria-label="Close sidebar"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-
-        <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-1">
-          {navItems.map((item) => {
-            const active = tab === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => switchTab(item.id)}
-                className={`w-full px-3 py-2.5 rounded-lg text-xs font-semibold flex items-center justify-between gap-2 transition-colors cursor-pointer whitespace-nowrap ${
-                  active
-                    ? 'bg-[#0B4624] text-white'
-                    : 'text-[#3B4C41] hover:bg-[#EFF3EF] hover:text-[#14271C]'
-                }`}
-              >
-                <span className="inline-flex items-center gap-2.5 min-w-0">
-                  <span className={active ? 'text-[#E5BC4A]' : 'text-[#5E7064]'}>{item.icon}</span>
-                  <span className="truncate">{item.label}</span>
-                </span>
-                {typeof item.count === 'number' && item.count > 0 && (
-                  <span
-                    className={`text-[11px] font-bold tabular-nums ${
-                      active ? 'text-[#E5BC4A]' : 'text-[#647569]'
-                    }`}
-                  >
-                    {item.count}
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </nav>
-
-        <div className="p-3 border-t border-[#E2E6E2] space-y-1.5 shrink-0">
-          <button
-            type="button"
-            onClick={onPreviewStorefront}
-            className="w-full px-3 py-2 rounded-lg border border-[#D4DDD5] bg-white hover:bg-[#F5F7F5] text-xs font-semibold text-[#14271C] inline-flex items-center justify-between gap-2 cursor-pointer whitespace-nowrap"
-          >
-            <span className="inline-flex items-center gap-2">
-              <Eye className="w-3.5 h-3.5 text-[#0B4624]" />
-              <span>Preview Live Website</span>
-            </span>
-            <ExternalLink className="w-3 h-3 text-[#647569]" />
-          </button>
-          <button
-            type="button"
-            onClick={onLogout}
-            className="w-full px-3 py-2 rounded-lg text-xs font-semibold text-[#B92B1D] hover:bg-[#FDF0EE] inline-flex items-center gap-2 cursor-pointer whitespace-nowrap"
-          >
-            <LogOut className="w-3.5 h-3.5" />
-            <span>Lock Backend Session</span>
-          </button>
         </div>
       </aside>
 
-      {/* Main Content Area */}
-      <div className="flex-1 min-w-0 flex flex-col">
-        {/* Top Bar */}
-        <header className="h-16 bg-white border-b border-[#E2E6E2] px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4 sticky top-0 z-30">
-          <div className="flex items-center gap-3 min-w-0">
+      {/* Main Right Workspace */}
+      <div className="flex-1 min-w-0 flex flex-col relative z-10">
+        {/* Top Search & Profile Bar */}
+        <header className="h-18 bg-[#06180D]/80 backdrop-blur-md border-b border-[#163B23] px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4 sticky top-0 z-30">
+          <div className="flex items-center gap-3 flex-1 min-w-0">
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
-              className="lg:hidden p-2 rounded-lg border border-[#D8E0D9] text-[#14271C] hover:bg-[#F5F7F5] cursor-pointer"
+              className="lg:hidden p-2 rounded-xl border border-[#1E4B2E] bg-[#0A2314] text-white cursor-pointer shrink-0"
               aria-label="Open menu"
             >
               <Menu className="w-4 h-4" />
             </button>
-            <div className="flex items-center gap-2 text-xs sm:text-sm min-w-0">
-              <span className="text-[#6B7A6F] font-medium hidden sm:inline">
-                {storefront?.settings.brandName || 'Karar Matab'}
-              </span>
-              <span className="text-[#B4BFB6] hidden sm:inline">/</span>
-              <span className="font-bold text-[#14271C] truncate">{activeNavLabel}</span>
+
+            {/* Quick Search Input */}
+            <div className="relative flex-1 max-w-lg">
+              <Search className="w-4 h-4 text-[#789F86] absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={commandSearch}
+                onChange={(e) => setCommandSearch(e.target.value)}
+                placeholder="Search products, orders..."
+                className="w-full pl-10 pr-8 py-2.5 text-xs sm:text-sm rounded-xl bg-[#0A2213]/90 border border-[#1F4A2E] text-white placeholder-[#73977F] focus:outline-none focus:border-[#E5BC4A]"
+              />
+              {commandSearch && (
+                <button
+                  type="button"
+                  onClick={() => setCommandSearch('')}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-[#789F86] hover:text-white cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+
+              {quickSearchResults && (
+                <div className="absolute left-0 right-0 top-full mt-2 rounded-xl bg-[#092012] border border-[#245636] shadow-2xl overflow-hidden z-50">
+                  {quickSearchResults.matchedProducts.length === 0 &&
+                  quickSearchResults.matchedOrders.length === 0 &&
+                  quickSearchResults.matchedConsults.length === 0 ? (
+                    <div className="p-4 text-xs text-[#8EB098] text-center">
+                      No matching products, orders, or inquiries.
+                    </div>
+                  ) : (
+                    <div className="divide-y divide-[#153922] max-h-80 overflow-y-auto text-xs">
+                      {quickSearchResults.matchedProducts.map((p) => (
+                        <button
+                          key={p.id}
+                          type="button"
+                          onClick={() => {
+                            setCommandSearch('');
+                            setTab('products');
+                            openEditProduct(p);
+                          }}
+                          className="w-full px-4 py-2.5 text-left hover:bg-[#10301C] flex items-center justify-between gap-2 cursor-pointer"
+                        >
+                          <div className="min-w-0">
+                            <div className="font-semibold text-white truncate">{p.name}</div>
+                            <div className="text-[11px] text-[#8EB098]">
+                              Product · {p.categoryLabel}
+                            </div>
+                          </div>
+                          <span className="font-bold text-[#E5BC4A] tabular-nums shrink-0">
+                            {formatPKR(p.price)}
+                          </span>
+                        </button>
+                      ))}
+                      {quickSearchResults.matchedOrders.map((o) => (
+                        <button
+                          key={o.orderRef}
+                          type="button"
+                          onClick={() => {
+                            setCommandSearch('');
+                            setOrderSearch(o.orderRef);
+                            setExpandedOrderRef(o.orderRef);
+                            setTab('orders');
+                          }}
+                          className="w-full px-4 py-2.5 text-left hover:bg-[#10301C] flex items-center justify-between gap-2 cursor-pointer"
+                        >
+                          <div className="min-w-0">
+                            <div className="font-semibold text-white truncate">
+                              {o.orderRef} · {o.customerName}
+                            </div>
+                            <div className="text-[11px] text-[#8EB098]">Order · {o.status}</div>
+                          </div>
+                          <span className="font-bold text-[#4ADE80] tabular-nums shrink-0">
+                            {formatPKR(o.total)}
+                          </span>
+                        </button>
+                      ))}
+                      {quickSearchResults.matchedConsults.map((c) => (
+                        <button
+                          key={c.id}
+                          type="button"
+                          onClick={() => {
+                            setCommandSearch('');
+                            setTab('consults');
+                          }}
+                          className="w-full px-4 py-2.5 text-left hover:bg-[#10301C] flex items-center justify-between gap-2 cursor-pointer"
+                        >
+                          <div className="min-w-0">
+                            <div className="font-semibold text-white truncate">{c.name}</div>
+                            <div className="text-[11px] text-[#8EB098]">
+                              Consult · {c.concern}
+                            </div>
+                          </div>
+                          <span className="text-[11px] font-semibold text-[#E5BC4A] shrink-0">
+                            {c.status}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5 shrink-0">
+          {/* Right Header Controls: Refresh, Notifications Bell, Profile */}
+          <div className="flex items-center gap-3 shrink-0">
             <button
               type="button"
-              onClick={onPreviewStorefront}
-              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#D4DDD5] bg-white hover:bg-[#F5F7F5] text-xs font-semibold text-[#14271C] cursor-pointer whitespace-nowrap shrink-0"
+              onClick={loadDashboard}
+              title="Refresh data"
+              className="p-2 rounded-xl border border-[#1E4A2D] bg-[#0A2213] hover:bg-[#11331E] text-[#A2C1AC] hover:text-white cursor-pointer"
             >
-              <Eye className="w-3.5 h-3.5 text-[#0B4624]" />
-              <span>View Storefront</span>
+              <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
             </button>
+
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setNotifOpen((o) => !o)}
+                className="relative p-2 rounded-xl border border-[#1E4A2D] bg-[#0A2213] hover:bg-[#11331E] text-white cursor-pointer"
+                aria-label="Notifications"
+              >
+                <Bell className="w-4 h-4 text-[#E5BC4A]" />
+                {metrics.totalAlerts > 0 && (
+                  <span className="absolute -top-1 -right-1 min-w-4 h-4 px-1 rounded-full bg-[#DC2626] text-[10px] font-bold text-white flex items-center justify-center tabular-nums">
+                    {metrics.totalAlerts}
+                  </span>
+                )}
+              </button>
+
+              {notifOpen && (
+                <div className="absolute right-0 top-full mt-2 w-72 rounded-xl bg-[#092012] border border-[#245636] shadow-2xl overflow-hidden z-50">
+                  <div className="px-4 py-2.5 border-b border-[#163A23] flex items-center justify-between text-xs font-bold text-white">
+                    <span>Pending Store Activity</span>
+                    <button
+                      type="button"
+                      onClick={() => setNotifOpen(false)}
+                      className="text-[#8EB098] hover:text-white cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                  <div className="divide-y divide-[#153922] text-xs">
+                    <button
+                      type="button"
+                      onClick={() => switchTab('orders')}
+                      className="w-full px-4 py-3 text-left hover:bg-[#10301C] flex items-center justify-between cursor-pointer"
+                    >
+                      <span className="text-[#CBE0D1]">Active Customer Orders</span>
+                      <span className="font-bold text-[#E5BC4A] tabular-nums">
+                        {metrics.activeOrders}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => switchTab('consults')}
+                      className="w-full px-4 py-3 text-left hover:bg-[#10301C] flex items-center justify-between cursor-pointer"
+                    >
+                      <span className="text-[#CBE0D1]">Pending Hakeem Consults</span>
+                      <span className="font-bold text-[#4ADE80] tabular-nums">
+                        {metrics.pendingConsults}
+                      </span>
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+
             <button
               type="button"
-              onClick={openNewProduct}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#0B4624] hover:bg-[#125A31] text-white text-xs font-bold cursor-pointer whitespace-nowrap shrink-0"
+              onClick={() => switchTab('settings')}
+              className="hidden sm:flex items-center gap-2.5 pl-2 pr-3 py-1.5 rounded-xl border border-[#1E4A2D] bg-[#0A2213]/90 hover:bg-[#11331E] cursor-pointer"
             >
-              <Plus className="w-3.5 h-3.5 text-[#E5BC4A]" />
-              <span>New Product</span>
+              <div className="w-8 h-8 rounded-full bg-[#133A22] border border-[#2D7046] flex items-center justify-center shrink-0">
+                <KararLogoMark className="w-5 h-5" />
+              </div>
+              <div className="text-left leading-tight">
+                <div className="text-xs font-bold text-white">
+                  {adminUsername || storefront?.settings.brandName || 'Karar Matab'}
+                </div>
+                <div className="text-[10px] text-[#92B59D]">Administrator</div>
+              </div>
             </button>
           </div>
         </header>
 
-        {/* Workspace Viewport */}
-        <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-[1400px] w-full mx-auto space-y-6">
+        {/* Main Content Viewport */}
+        <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-[1440px] w-full mx-auto space-y-6">
           {/* Status Notifications */}
           {statusMsg && (
-            <div className="px-4 py-3 rounded-lg bg-[#ECF7F0] border border-[#B7DFC4] text-xs font-semibold text-[#0B4624] flex items-center justify-between gap-3">
+            <div className="px-4 py-3 rounded-xl bg-[#0F321D] border border-[#2A7547] text-xs font-semibold text-[#6EE7B7] flex items-center justify-between gap-3">
               <span className="inline-flex items-center gap-2">
                 <CheckCircle2 className="w-4 h-4 shrink-0" />
                 <span>{statusMsg}</span>
@@ -1037,7 +1866,7 @@ export function AdminDashboard({
               <button
                 type="button"
                 onClick={() => setStatusMsg(null)}
-                className="p-0.5 text-[#0B4624] hover:opacity-70 cursor-pointer"
+                className="p-0.5 hover:opacity-75 cursor-pointer"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
@@ -1045,7 +1874,7 @@ export function AdminDashboard({
           )}
 
           {errorMsg && (
-            <div className="px-4 py-3 rounded-lg bg-[#FDF0EE] border border-[#F2C6BE] text-xs font-semibold text-[#B92B1D] flex items-center justify-between gap-3">
+            <div className="px-4 py-3 rounded-xl bg-[#2E1313] border border-[#6E2929] text-xs font-semibold text-[#FCA5A5] flex items-center justify-between gap-3">
               <span className="inline-flex items-center gap-2">
                 <AlertCircle className="w-4 h-4 shrink-0" />
                 <span>{errorMsg}</span>
@@ -1053,7 +1882,7 @@ export function AdminDashboard({
               <button
                 type="button"
                 onClick={() => setErrorMsg(null)}
-                className="p-0.5 text-[#B92B1D] hover:opacity-70 cursor-pointer"
+                className="p-0.5 hover:opacity-75 cursor-pointer"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
@@ -1067,161 +1896,463 @@ export function AdminDashboard({
                 {[1, 2, 3, 4].map((n) => (
                   <div
                     key={n}
-                    className="h-24 rounded-xl bg-white border border-[#E2E6E2] p-5 animate-pulse"
+                    className="h-28 rounded-2xl bg-[#092012] border border-[#173B24] p-5 animate-pulse"
                   >
-                    <div className="h-3 w-24 bg-[#EAEFEA] rounded" />
-                    <div className="h-6 w-32 bg-[#E3EAE3] rounded mt-3" />
+                    <div className="h-3 w-24 bg-[#143520] rounded" />
+                    <div className="h-7 w-32 bg-[#1B472B] rounded mt-4" />
                   </div>
                 ))}
               </div>
-              <div className="h-72 rounded-xl bg-white border border-[#E2E6E2] p-6 animate-pulse">
-                <div className="h-4 w-44 bg-[#EAEFEA] rounded mb-6" />
-                <div className="space-y-3">
-                  {[1, 2, 3, 4].map((r) => (
-                    <div key={r} className="h-10 bg-[#F2F5F2] rounded" />
-                  ))}
-                </div>
-              </div>
+              <div className="h-72 rounded-2xl bg-[#092012] border border-[#173B24] p-6 animate-pulse" />
             </div>
           ) : (
             <>
-              {/* ============== 1. OVERVIEW TAB ============== */}
+              {/* ============== 1. DASHBOARD OVERVIEW ============== */}
               {tab === 'overview' && (
                 <div className="space-y-6">
-                  <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+                  {/* Hero Greeting & Live Date */}
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                     <div>
-                      <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[#14271C]">
-                        Matab Operations Overview
+                      <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
+                        Welcome Back, {adminUsername === 'Administrator' ? 'Admin' : adminUsername}!
                       </h1>
-                      <p className="text-xs sm:text-sm text-[#5E7064] mt-0.5">
-                        Live summary of storefront inventory, incoming orders, and patient inquiries.
+                      <p className="text-xs sm:text-sm text-[#98B9A3] mt-1">
+                        Here&apos;s what&apos;s happening with{' '}
+                        {storefront.settings.brandName || 'Karar Matab'} today.
                       </p>
                     </div>
-                    <div className="text-xs text-[#647569] tabular-nums">
-                      Gate: <strong className="text-[#14271C]">{storefront.settings.gateEnabled ? 'Enabled' : 'Disabled'}</strong>
-                      {' · '}
-                      Storefront:{' '}
-                      <strong className="text-[#14271C]">
-                        {storefront.settings.strictPrivateStorefront ? 'Private Only' : 'Public'}
-                      </strong>
+                    <div className="flex items-center gap-2.5 shrink-0">
+                      <div className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border border-[#1F4A2E] bg-[#0A2213] text-xs font-semibold text-[#D6E8DC] tabular-nums whitespace-nowrap">
+                        <Calendar className="w-3.5 h-3.5 text-[#E5BC4A]" />
+                        <span>{todayFormatted}</span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={openNewProduct}
+                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-gradient-to-r from-[#E8BE54] to-[#C8962D] text-[#081A0E] text-xs font-bold cursor-pointer whitespace-nowrap"
+                      >
+                        <Plus className="w-4 h-4" />
+                        <span>Add Product</span>
+                      </button>
                     </div>
                   </div>
 
-                  {/* Unified 4-Cell Stat Strip */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 bg-white border border-[#E2E6E2] rounded-xl divide-y sm:divide-y-0 sm:divide-x divide-[#E2E6E2]">
-                    <div className="p-5">
-                      <div className="text-xs font-semibold text-[#5E7064]">Order Volume</div>
-                      <div className="text-2xl font-bold text-[#14271C] mt-1.5 tabular-nums">
-                        {formatPKR(metrics.totalRevenue)}
-                      </div>
-                      <div className="text-xs text-[#647569] mt-1 tabular-nums">
-                        Across {orders.length} {orders.length === 1 ? 'order' : 'orders'}
-                      </div>
-                    </div>
-
-                    <div className="p-5">
-                      <div className="text-xs font-semibold text-[#5E7064]">Orders in Queue</div>
-                      <div className="text-2xl font-bold text-[#14271C] mt-1.5 tabular-nums">
-                        {metrics.activeOrders}
-                      </div>
-                      <div className="text-xs text-[#647569] mt-1 tabular-nums">
-                        {metrics.deliveredOrders} delivered · {orders.length} total
-                      </div>
-                    </div>
-
-                    <div className="p-5">
-                      <div className="text-xs font-semibold text-[#5E7064]">Live Remedies</div>
-                      <div className="text-2xl font-bold text-[#14271C] mt-1.5 tabular-nums">
-                        {metrics.totalProducts}
-                      </div>
-                      <div className="text-xs text-[#647569] mt-1 tabular-nums">
-                        {storefront.categories.length} categories · {metrics.bestsellersCount} bestsellers
-                      </div>
-                    </div>
-
-                    <div className="p-5">
-                      <div className="text-xs font-semibold text-[#5E7064]">Consults & Email</div>
-                      <div className="text-2xl font-bold text-[#14271C] mt-1.5 tabular-nums">
-                        {metrics.pendingConsults} pending
-                      </div>
-                      <div className="text-xs text-[#647569] mt-1 tabular-nums">
-                        {consultations.length} consults · {newsletter.length} subscribers
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Two-Column Operational Split */}
-                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-                    {/* Recent Orders Table */}
-                    <section className="lg:col-span-7 bg-white border border-[#E2E6E2] rounded-xl overflow-hidden">
-                      <div className="px-5 py-4 border-b border-[#E2E6E2] flex items-center justify-between gap-3">
-                        <div>
-                          <h2 className="text-sm font-bold text-[#14271C]">Recent Customer Orders</h2>
-                          <p className="text-xs text-[#647569]">Update fulfillment status inline</p>
+                  {/* 4 Luminous Multi-Tone Gradient KPI Cards */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+                    {/* Card 1: Emerald - Total Units Sold */}
+                    <div className="rounded-2xl p-4 sm:p-5 border border-[#24663C] bg-gradient-to-br from-[#0F3B20] via-[#0B2916] to-[#071A0E] flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-3.5 min-w-0">
+                        <div className="w-12 h-12 rounded-2xl bg-[#165930] border border-[#2E9456]/50 flex items-center justify-center shrink-0">
+                          <ShoppingBag className="w-6 h-6 text-[#4ADE80]" />
                         </div>
+                        <div className="min-w-0">
+                          <div className="text-2xl font-bold text-white tabular-nums leading-none">
+                            {metrics.totalUnitsSold.toLocaleString('en-PK')}
+                          </div>
+                          <div className="text-xs font-medium text-[#CBE0D1] mt-1">
+                            Total Units Sold
+                          </div>
+                          <div className="text-[11px] font-semibold text-[#4ADE80] mt-1 tabular-nums">
+                            {metrics.totalProducts} active remedies
+                          </div>
+                        </div>
+                      </div>
+                      <MiniSparkline
+                        values={sparklines.salesPts}
+                        strokeColor="#4ADE80"
+                        gradientId="sparkGreen"
+                      />
+                    </div>
+
+                    {/* Card 2: Burnished Gold - Revenue */}
+                    <div className="rounded-2xl p-4 sm:p-5 border border-[#6E551C] bg-gradient-to-br from-[#34280B] via-[#1F1A0A] to-[#091A0F] flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-3.5 min-w-0">
+                        <div className="w-12 h-12 rounded-2xl bg-[#4F3B0E] border border-[#C69A32]/50 flex items-center justify-center shrink-0">
+                          <Coins className="w-6 h-6 text-[#F2C95C]" />
+                        </div>
+                        <div className="min-w-0">
+                          <div className="text-xl sm:text-2xl font-bold text-white tabular-nums leading-none truncate">
+                            {formatPKR(
+                              metrics.totalRevenue > 0
+                                ? metrics.totalRevenue
+                                : metrics.catalogSoldValue
+                            )}
+                          </div>
+                          <div className="text-xs font-medium text-[#EFE3C2] mt-1">
+                            {metrics.totalRevenue > 0 ? 'Order Revenue' : 'Catalog Sales Value'}
+                          </div>
+                          <div className="text-[11px] font-semibold text-[#F2C95C] mt-1 tabular-nums">
+                            {metrics.totalRevenue > 0
+                              ? `Avg. ${formatPKR(metrics.avgOrderValue)}`
+                              : `${orders.length} checkout orders`}
+                          </div>
+                        </div>
+                      </div>
+                      <MiniSparkline
+                        values={sparklines.revPts}
+                        strokeColor="#F2C95C"
+                        gradientId="sparkGold"
+                      />
+                    </div>
+
+                    {/* Card 3: Deep Violet - Orders */}
+                    <div className="rounded-2xl p-4 sm:p-5 border border-[#4E317D] bg-gradient-to-br from-[#23143D] via-[#170F29] to-[#0A1811] flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-3.5 min-w-0">
+                        <div className="w-12 h-12 rounded-2xl bg-[#3B2266] border border-[#8B5CF6]/45 flex items-center justify-center shrink-0">
+                          <Package className="w-6 h-6 text-[#C4B5FD]" />
+                        </div>
+                        <div className="min-w-0">
+                          <div className="text-2xl font-bold text-white tabular-nums leading-none">
+                            {orders.length}
+                          </div>
+                          <div className="text-xs font-medium text-[#DDD6FE] mt-1">
+                            Total Orders
+                          </div>
+                          <div className="text-[11px] font-semibold text-[#A78BFA] mt-1 tabular-nums">
+                            {metrics.activeOrders} active · {metrics.deliveredOrders} done
+                          </div>
+                        </div>
+                      </div>
+                      <MiniSparkline
+                        values={sparklines.orderPts}
+                        strokeColor="#A78BFA"
+                        gradientId="sparkViolet"
+                      />
+                    </div>
+
+                    {/* Card 4: Deep Sapphire Blue - Patients & Subscribers */}
+                    <div className="rounded-2xl p-4 sm:p-5 border border-[#1E5678] bg-gradient-to-br from-[#0E2B3E] via-[#0B1F2D] to-[#071812] flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-3.5 min-w-0">
+                        <div className="w-12 h-12 rounded-2xl bg-[#13415E] border border-[#38BDF8]/45 flex items-center justify-center shrink-0">
+                          <Users className="w-6 h-6 text-[#7DD3FC]" />
+                        </div>
+                        <div className="min-w-0">
+                          <div className="text-2xl font-bold text-white tabular-nums leading-none">
+                            {consultations.length + newsletter.length}
+                          </div>
+                          <div className="text-xs font-medium text-[#D1ECFA] mt-1">
+                            Patients &amp; Subscribers
+                          </div>
+                          <div className="text-[11px] font-semibold text-[#38BDF8] mt-1 tabular-nums">
+                            {metrics.pendingConsults} pending consults
+                          </div>
+                        </div>
+                      </div>
+                      <MiniSparkline
+                        values={sparklines.communityPts}
+                        strokeColor="#38BDF8"
+                        gradientId="sparkBlue"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Middle Row: Glowing Sales Overview Curve + Top Selling Products */}
+                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+                    {/* Glowing Sales Overview Curve */}
+                    <section className="lg:col-span-8 rounded-2xl border border-[#1A4228] bg-gradient-to-b from-[#0A2515] to-[#07190E] p-5 flex flex-col justify-between">
+                      <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
+                        <div className="flex items-center gap-2">
+                          <span className="w-7 h-7 rounded-lg bg-[#164026] border border-[#2C6B43] flex items-center justify-center text-[#E5BC4A] text-xs font-bold">
+                            ₨
+                          </span>
+                          <div>
+                            <h2 className="text-base font-bold text-white">Sales Overview</h2>
+                          </div>
+                        </div>
+
+                        <div className="inline-flex rounded-xl border border-[#1F4B2F] bg-[#06160C] p-0.5 text-xs">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setChartMode('catalog');
+                              setHoveredPointIdx(null);
+                            }}
+                            className={`px-3 py-1.5 rounded-lg font-semibold cursor-pointer whitespace-nowrap ${
+                              chartMode === 'catalog'
+                                ? 'bg-[#174228] text-[#E5BC4A]'
+                                : 'text-[#8EB098] hover:text-white'
+                            }`}
+                          >
+                            Top Formulations
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setChartMode('orders');
+                              setHoveredPointIdx(null);
+                            }}
+                            className={`px-3 py-1.5 rounded-lg font-semibold cursor-pointer whitespace-nowrap ${
+                              chartMode === 'orders'
+                                ? 'bg-[#174228] text-[#E5BC4A]'
+                                : 'text-[#8EB098] hover:text-white'
+                            }`}
+                          >
+                            Last 6 Months
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Responsive SVG Smooth Glow Chart */}
+                      <div className="relative w-full">
+                        {activeHighlightPoint && (
+                          <div className="mb-2 inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[#05140B] border border-[#2A6841] text-xs shadow-lg tabular-nums">
+                            <span className="font-bold text-white">
+                              {formatPKR(activeHighlightPoint.value)}
+                            </span>
+                            <span className="text-[#8EB098]">{activeHighlightPoint.caption}</span>
+                          </div>
+                        )}
+
+                        <svg
+                          viewBox={`0 0 ${chartGeometry.width} ${chartGeometry.height}`}
+                          className="w-full h-56 overflow-visible"
+                        >
+                          <defs>
+                            <linearGradient id="overviewArea" x1="0" y1="0" x2="0" y2="1">
+                              <stop offset="0%" stopColor="#4ADE80" stopOpacity="0.38" />
+                              <stop offset="100%" stopColor="#082012" stopOpacity="0" />
+                            </linearGradient>
+                            <filter id="glowLine" x="-20%" y="-20%" width="140%" height="140%">
+                              <feGaussianBlur stdDeviation="3" result="blur" />
+                              <feMerge>
+                                <feMergeNode in="blur" />
+                                <feMergeNode in="SourceGraphic" />
+                              </feMerge>
+                            </filter>
+                          </defs>
+
+                          {/* Horizontal Grid Lines & Y Labels */}
+                          {chartGeometry.yTicks.map((t) => (
+                            <g key={t.val}>
+                              <line
+                                x1={chartGeometry.padX}
+                                y1={t.y}
+                                x2={chartGeometry.width - 20}
+                                y2={t.y}
+                                stroke="#163923"
+                                strokeWidth="1"
+                              />
+                              <text
+                                x={chartGeometry.padX - 10}
+                                y={t.y + 4}
+                                textAnchor="end"
+                                className="fill-[#7FA48B] text-[10px] tabular-nums"
+                              >
+                                {t.label}
+                              </text>
+                            </g>
+                          ))}
+
+                          {/* Vertical Guide Line on Active Point */}
+                          {activeHighlightPoint && (
+                            <line
+                              x1={activeHighlightPoint.x}
+                              y1={chartGeometry.padTop}
+                              x2={activeHighlightPoint.x}
+                              y2={chartGeometry.padTop + chartGeometry.plotH}
+                              stroke="#E5BC4A"
+                              strokeOpacity="0.35"
+                              strokeDasharray="3 3"
+                            />
+                          )}
+
+                          {/* Glowing Area & Curve */}
+                          {chartGeometry.areaD && (
+                            <path d={chartGeometry.areaD} fill="url(#overviewArea)" />
+                          )}
+                          {chartGeometry.lineD && (
+                            <path
+                              d={chartGeometry.lineD}
+                              fill="none"
+                              stroke="#5CE68D"
+                              strokeWidth="3"
+                              strokeLinecap="round"
+                              filter="url(#glowLine)"
+                            />
+                          )}
+
+                          {/* Interactive Data Nodes & X Labels */}
+                          {chartGeometry.points.map((pt) => {
+                            const isHot = activeHighlightIdx === pt.idx;
+                            return (
+                              <g
+                                key={`${pt.label}-${pt.idx}`}
+                                className="cursor-pointer"
+                                onMouseEnter={() => setHoveredPointIdx(pt.idx)}
+                              >
+                                <circle
+                                  cx={pt.x}
+                                  cy={pt.y}
+                                  r={isHot ? 9 : 6}
+                                  fill="#4ADE80"
+                                  fillOpacity={isHot ? 0.3 : 0.16}
+                                />
+                                <circle
+                                  cx={pt.x}
+                                  cy={pt.y}
+                                  r={isHot ? 4.5 : 3.5}
+                                  fill={isHot ? '#E5BC4A' : '#FFFFFF'}
+                                  stroke="#22C55E"
+                                  strokeWidth="2"
+                                />
+                                <text
+                                  x={pt.x}
+                                  y={chartGeometry.height - 8}
+                                  textAnchor="middle"
+                                  className={`text-[10px] font-semibold ${
+                                    isHot ? 'fill-[#E5BC4A]' : 'fill-[#94B69F]'
+                                  }`}
+                                >
+                                  {pt.label}
+                                </text>
+                              </g>
+                            );
+                          })}
+                        </svg>
+                      </div>
+                    </section>
+
+                    {/* Top Selling Products */}
+                    <section className="lg:col-span-4 rounded-2xl border border-[#1A4228] bg-gradient-to-b from-[#0A2515] to-[#07190E] p-5 flex flex-col justify-between">
+                      <div className="flex items-center justify-between gap-2 mb-4">
+                        <h2 className="text-base font-bold text-white inline-flex items-center gap-2">
+                          <Flame className="w-4 h-4 text-[#E5BC4A]" />
+                          <span>Top Selling Products</span>
+                        </h2>
+                        <button
+                          type="button"
+                          onClick={() => switchTab('products')}
+                          className="text-xs font-semibold text-[#E5BC4A] hover:underline inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                        >
+                          <span>View All</span>
+                          <ArrowRight className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+
+                      <div className="space-y-3 flex-1 flex flex-col justify-center">
+                        {topSellingProducts.map((product, idx) => {
+                          const rankColors = [
+                            'bg-[#D8A83B] text-[#081A0E]',
+                            'bg-[#9CA3AF] text-[#081A0E]',
+                            'bg-[#B4703E] text-white',
+                          ];
+                          return (
+                            <button
+                              key={product.id}
+                              type="button"
+                              onClick={() => openEditProduct(product)}
+                              className="w-full text-left p-2.5 rounded-xl border border-[#173B24] bg-[#071B0F] hover:border-[#2E6E46] transition-colors flex items-center justify-between gap-3 cursor-pointer"
+                            >
+                              <div className="flex items-center gap-3 min-w-0">
+                                <div className="w-12 h-12 rounded-xl bg-[#FAF8F4] border border-[#245034] flex items-center justify-center shrink-0 overflow-hidden p-1">
+                                  {product.customImage ? (
+                                    <img
+                                      src={product.customImage}
+                                      alt={product.name}
+                                      className="w-full h-full object-contain"
+                                    />
+                                  ) : (
+                                    <ProductVisual visual={product.visual} className="w-10 h-10" />
+                                  )}
+                                </div>
+                                <div className="min-w-0">
+                                  <div className="text-xs font-bold text-white truncate">
+                                    {product.name}
+                                  </div>
+                                  <div className="text-[11px] font-semibold text-[#4ADE80] mt-0.5 tabular-nums">
+                                    {product.soldCount} sold · {formatPKR(product.price)}
+                                  </div>
+                                </div>
+                              </div>
+                              <span
+                                className={`w-6 h-6 rounded-full text-xs font-extrabold inline-flex items-center justify-center shrink-0 tabular-nums ${
+                                  rankColors[idx] || rankColors[2]
+                                }`}
+                              >
+                                {idx + 1}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </section>
+                  </div>
+
+                  {/* Bottom Row: Recent Orders Table + Pure Unani Medicines Promo Card */}
+                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+                    {/* Recent Orders Table */}
+                    <section className="lg:col-span-8 rounded-2xl border border-[#1A4228] bg-gradient-to-b from-[#0A2515] to-[#07190E] overflow-hidden flex flex-col">
+                      <div className="px-5 py-4 border-b border-[#163A23] flex items-center justify-between gap-3">
+                        <h2 className="text-base font-bold text-white inline-flex items-center gap-2">
+                          <ShoppingBag className="w-4 h-4 text-[#E5BC4A]" />
+                          <span>Recent Orders</span>
+                        </h2>
                         <button
                           type="button"
                           onClick={() => switchTab('orders')}
-                          className="text-xs font-semibold text-[#0B4624] hover:underline inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
+                          className="text-xs font-semibold text-[#E5BC4A] hover:underline inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
                         >
-                          <span>All Orders</span>
+                          <span>View All</span>
                           <ArrowRight className="w-3.5 h-3.5" />
                         </button>
                       </div>
 
                       {orders.length === 0 ? (
-                        <div className="p-8 text-center">
-                          <p className="text-sm font-semibold text-[#14271C]">No orders placed yet</p>
-                          <p className="text-xs text-[#647569] mt-1">
-                            Customer checkout orders will appear here in real time.
+                        <div className="p-8 text-center flex-1 flex flex-col items-center justify-center">
+                          <p className="text-sm font-semibold text-white">No customer orders yet</p>
+                          <p className="text-xs text-[#8EB098] mt-1">
+                            Orders submitted from your storefront checkout will appear here immediately.
                           </p>
                         </div>
                       ) : (
                         <div className="overflow-x-auto">
                           <table className="w-full text-left border-collapse">
                             <thead>
-                              <tr className="border-b border-[#EAEFEA] bg-[#FAFBFA] text-[11px] font-semibold uppercase tracking-wider text-[#647569]">
-                                <th className="py-2.5 px-4">Order</th>
-                                <th className="py-2.5 px-4">Customer</th>
-                                <th className="py-2.5 px-4 text-right">Total</th>
-                                <th className="py-2.5 px-4 text-right">Status</th>
+                              <tr className="border-b border-[#163A23] text-[11px] font-semibold text-[#8EB098]">
+                                <th className="py-3 px-4">Order ID</th>
+                                <th className="py-3 px-4">Customer</th>
+                                <th className="py-3 px-4">Amount</th>
+                                <th className="py-3 px-4">Status</th>
+                                <th className="py-3 px-4">Date</th>
+                                <th className="py-3 px-4 text-right">Action</th>
                               </tr>
                             </thead>
-                            <tbody className="divide-y divide-[#EEF2EE] text-xs">
-                              {orders.slice(0, 6).map((order) => (
-                                <tr key={order.orderRef} className="hover:bg-[#FAFBFA]">
-                                  <td className="py-3 px-4 font-bold text-[#0B4624] tabular-nums whitespace-nowrap">
-                                    {order.orderRef}
-                                    <div className="text-[11px] font-normal text-[#647569]">
-                                      {formatShortDate(order.createdAt)}
-                                    </div>
+                            <tbody className="divide-y divide-[#12301D] text-xs">
+                              {orders.slice(0, 5).map((order) => (
+                                <tr key={order.orderRef} className="hover:bg-[#0D2B19]">
+                                  <td className="py-3 px-4 font-bold text-white tabular-nums whitespace-nowrap">
+                                    #{order.orderRef}
                                   </td>
-                                  <td className="py-3 px-4">
-                                    <div className="font-semibold text-[#14271C]">{order.customerName}</div>
-                                    <div className="text-[11px] text-[#647569]">
-                                      {order.city} · {order.items.length} item(s)
-                                    </div>
+                                  <td className="py-3 px-4 text-[#DCEAE0] whitespace-nowrap">
+                                    {order.customerName}
                                   </td>
-                                  <td className="py-3 px-4 text-right font-bold text-[#14271C] tabular-nums whitespace-nowrap">
+                                  <td className="py-3 px-4 font-bold text-white tabular-nums whitespace-nowrap">
                                     {formatPKR(order.total)}
                                   </td>
-                                  <td className="py-3 px-4 text-right">
-                                    <select
-                                      value={order.status}
-                                      onChange={(e) =>
-                                        handleOrderStatus(
-                                          order.orderRef,
-                                          e.target.value as OrderRecord['status']
-                                        )
-                                      }
-                                      className="px-2.5 py-1.5 rounded-md border border-[#CFD8D0] bg-white text-[11px] font-semibold text-[#14271C] focus:outline-none focus:border-[#0B4624] cursor-pointer"
+                                  <td className="py-3 px-4 whitespace-nowrap">
+                                    <span
+                                      className={`inline-block px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${getOrderStatusStyle(
+                                        order.status
+                                      )}`}
                                     >
-                                      {ORDER_STATUSES.map((st) => (
-                                        <option key={st} value={st}>
-                                          {st}
-                                        </option>
-                                      ))}
-                                    </select>
+                                      {order.status}
+                                    </span>
+                                  </td>
+                                  <td className="py-3 px-4 text-[#A2C1AC] tabular-nums whitespace-nowrap">
+                                    {formatShortDate(order.createdAt)}
+                                  </td>
+                                  <td className="py-3 px-4 text-right whitespace-nowrap">
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setExpandedOrderRef(order.orderRef);
+                                        switchTab('orders');
+                                      }}
+                                      className="p-1.5 rounded-lg text-[#E5BC4A] hover:bg-[#164026] cursor-pointer"
+                                      title="Inspect order"
+                                    >
+                                      <Eye className="w-4 h-4" />
+                                    </button>
                                   </td>
                                 </tr>
                               ))}
@@ -1231,132 +2362,57 @@ export function AdminDashboard({
                       )}
                     </section>
 
-                    {/* Right Column: Pending Consults + Store Configuration Summary */}
-                    <div className="lg:col-span-5 space-y-6">
-                      <section className="bg-white border border-[#E2E6E2] rounded-xl overflow-hidden">
-                        <div className="px-5 py-4 border-b border-[#E2E6E2] flex items-center justify-between gap-3">
-                          <div>
-                            <h2 className="text-sm font-bold text-[#14271C]">Hakeem Consultation Queue</h2>
-                            <p className="text-xs text-[#647569]">Patient requests awaiting review</p>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => switchTab('consults')}
-                            className="text-xs font-semibold text-[#0B4624] hover:underline inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
-                          >
-                            <span>Manage</span>
-                            <ArrowRight className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
+                    {/* Botanical Apothecary Banner Card */}
+                    <section className="lg:col-span-4 rounded-2xl border border-[#245937] bg-gradient-to-br from-[#0F3920] via-[#092414] to-[#06180E] p-5 sm:p-6 relative overflow-hidden flex flex-col justify-between">
+                      <BotanicalLeafBackdrop className="absolute -top-4 -right-6 w-48 h-36 opacity-50" />
+                      <div className="relative z-10 space-y-2 max-w-[230px]">
+                        <h3 className="text-xl font-bold leading-snug text-[#F5D67B]">
+                          Pure &amp; Natural Unani Medicines
+                        </h3>
+                        <p className="text-xs text-[#C7DDD0]">
+                          Health is Wealth · Manage formulations, prices &amp; seasonal bundles live.
+                        </p>
+                      </div>
 
-                        {consultations.length === 0 ? (
-                          <div className="p-6 text-center text-xs text-[#647569]">
-                            No Hakeem consultations submitted yet.
-                          </div>
-                        ) : (
-                          <div className="divide-y divide-[#EEF2EE]">
-                            {consultations.slice(0, 4).map((c) => (
-                              <div key={c.id} className="p-4 flex items-start justify-between gap-3">
-                                <div className="min-w-0">
-                                  <div className="text-xs font-bold text-[#14271C] truncate">
-                                    {c.name}
-                                  </div>
-                                  <div className="text-[11px] text-[#5E7064] mt-0.5">
-                                    {c.concern} · {c.phone}
-                                  </div>
-                                  {c.notes && (
-                                    <p className="text-xs text-[#435449] mt-1 line-clamp-2">
-                                      {c.notes}
-                                    </p>
-                                  )}
-                                </div>
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    handleConsultStatus(
-                                      c.id,
-                                      c.status === 'Pending' ? 'Reviewed' : 'Pending'
-                                    )
-                                  }
-                                  className={`px-2.5 py-1 rounded-md text-[11px] font-semibold border cursor-pointer whitespace-nowrap shrink-0 ${
-                                    c.status === 'Pending'
-                                      ? 'border-[#D97706]/40 bg-[#FEF7E8] text-[#B45309]'
-                                      : 'border-[#16A34A]/35 bg-[#ECF7F0] text-[#0B4624]'
-                                  }`}
-                                >
-                                  {c.status}
-                                </button>
-                              </div>
-                            ))}
-                          </div>
-                        )}
-                      </section>
-
-                      <section className="bg-white border border-[#E2E6E2] rounded-xl p-5 space-y-3">
-                        <div className="flex items-center justify-between gap-2">
-                          <h2 className="text-sm font-bold text-[#14271C]">Active Store Configuration</h2>
-                          <button
-                            type="button"
-                            onClick={() => switchTab('settings')}
-                            className="text-xs font-semibold text-[#0B4624] hover:underline cursor-pointer whitespace-nowrap"
-                          >
-                            Edit Settings
-                          </button>
-                        </div>
-                        <dl className="divide-y divide-[#EEF2EE] text-xs">
-                          <div className="py-2 flex items-center justify-between gap-2">
-                            <dt className="text-[#5E7064]">Free Delivery Over</dt>
-                            <dd className="font-bold text-[#14271C] tabular-nums">
-                              {formatPKR(storefront.settings.freeDeliveryThreshold)}
-                            </dd>
-                          </div>
-                          <div className="py-2 flex items-center justify-between gap-2">
-                            <dt className="text-[#5E7064]">Standard / Express Fee</dt>
-                            <dd className="font-bold text-[#14271C] tabular-nums">
-                              {formatPKR(storefront.settings.standardDeliveryFee)} /{' '}
-                              {formatPKR(storefront.settings.expressDeliveryFee)}
-                            </dd>
-                          </div>
-                          <div className="py-2 flex items-center justify-between gap-2">
-                            <dt className="text-[#5E7064]">WhatsApp Desk</dt>
-                            <dd className="font-semibold text-[#14271C] tabular-nums">
-                              {storefront.settings.whatsappPhone}
-                            </dd>
-                          </div>
-                          <div className="py-2 flex items-center justify-between gap-2">
-                            <dt className="text-[#5E7064]">Admin Entry Gate</dt>
-                            <dd className="font-semibold text-[#0B4624]">
-                              {storefront.settings.gateEnabled ? 'Required before storefront' : 'Bypassed'}
-                            </dd>
-                          </div>
-                        </dl>
-                      </section>
-                    </div>
+                      <div className="relative z-10 mt-5 flex items-end justify-between gap-2">
+                        <button
+                          type="button"
+                          onClick={() => switchTab('products')}
+                          className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-[#E8BE54] to-[#C6932B] hover:brightness-105 text-[#081A0E] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shadow-[0_6px_18px_rgba(229,188,74,0.25)]"
+                        >
+                          <span>Manage Products</span>
+                          <ArrowRight className="w-3.5 h-3.5" />
+                        </button>
+                        <img
+                          src="/assets/extracted/hero_products.png"
+                          alt="Karar Matab Herbs"
+                          className="w-32 h-24 object-contain shrink-0 -mr-2 -mb-2"
+                        />
+                      </div>
+                    </section>
                   </div>
                 </div>
               )}
 
-              {/* ============== 2. PRODUCTS TAB ============== */}
+              {/* ============== 2. PRODUCTS STUDIO ============== */}
               {tab === 'products' && (
                 <div className="space-y-5">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                     <div>
-                      <h1 className="text-xl font-bold text-[#14271C]">
-                        Products & Herbal Catalog
-                      </h1>
-                      <p className="text-xs text-[#5E7064] mt-0.5 tabular-nums">
+                      <h1 className="text-xl font-bold text-white">Products &amp; Herbal Catalog</h1>
+                      <p className="text-xs text-[#8EB098] mt-0.5 tabular-nums">
                         Showing {filteredProducts.length} of {storefront.products.length} formulations
                       </p>
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
-                      <div className="inline-flex rounded-lg border border-[#D4DDD5] bg-white p-0.5">
+                      <div className="inline-flex rounded-xl border border-[#1F4A2E] bg-[#0A2213] p-0.5">
                         <button
                           type="button"
                           onClick={() => setProductViewMode('table')}
-                          className={`p-1.5 rounded-md cursor-pointer ${
+                          className={`p-1.5 rounded-lg cursor-pointer ${
                             productViewMode === 'table'
-                              ? 'bg-[#0B4624] text-white'
-                              : 'text-[#5E7064] hover:text-[#14271C]'
+                              ? 'bg-[#E5BC4A] text-[#081A0E]'
+                              : 'text-[#8EB098] hover:text-white'
                           }`}
                           title="Table view"
                         >
@@ -1365,10 +2421,10 @@ export function AdminDashboard({
                         <button
                           type="button"
                           onClick={() => setProductViewMode('grid')}
-                          className={`p-1.5 rounded-md cursor-pointer ${
+                          className={`p-1.5 rounded-lg cursor-pointer ${
                             productViewMode === 'grid'
-                              ? 'bg-[#0B4624] text-white'
-                              : 'text-[#5E7064] hover:text-[#14271C]'
+                              ? 'bg-[#E5BC4A] text-[#081A0E]'
+                              : 'text-[#8EB098] hover:text-white'
                           }`}
                           title="Grid view"
                         >
@@ -1378,31 +2434,31 @@ export function AdminDashboard({
                       <button
                         type="button"
                         onClick={openNewProduct}
-                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#0B4624] hover:bg-[#125A31] text-white text-xs font-bold cursor-pointer whitespace-nowrap"
+                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-gradient-to-r from-[#E8BE54] to-[#C8962D] text-[#081A0E] text-xs font-bold cursor-pointer whitespace-nowrap"
                       >
-                        <Plus className="w-4 h-4 text-[#E5BC4A]" />
-                        <span>Add New Product</span>
+                        <Plus className="w-4 h-4" />
+                        <span>Add Product</span>
                       </button>
                     </div>
                   </div>
 
-                  {/* Filter Bar */}
-                  <div className="bg-white border border-[#E2E6E2] rounded-xl p-3.5 flex flex-col md:flex-row gap-3 items-stretch md:items-center justify-between">
+                  {/* Filters */}
+                  <div className="bg-[#0A2213] border border-[#1A4228] rounded-2xl p-3.5 flex flex-col md:flex-row gap-3 items-stretch md:items-center justify-between">
                     <div className="relative flex-1 max-w-md">
-                      <Search className="w-4 h-4 text-[#6B7A6F] absolute left-3 top-1/2 -translate-y-1/2" />
+                      <Search className="w-4 h-4 text-[#789F86] absolute left-3 top-1/2 -translate-y-1/2" />
                       <input
                         type="text"
                         value={productSearch}
                         onChange={(e) => setProductSearch(e.target.value)}
                         placeholder="Search by remedy name, subtitle, or ID..."
-                        className="w-full pl-9 pr-3 py-2 text-xs rounded-lg border border-[#D4DDD5] bg-[#FAFBF9] focus:bg-white focus:outline-none focus:border-[#0B4624]"
+                        className="w-full pl-9 pr-3 py-2 text-xs rounded-xl border border-[#1F4A2E] bg-[#05140B] text-white placeholder-[#5B7E68] focus:outline-none focus:border-[#E5BC4A]"
                       />
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
                       <select
                         value={productCategoryFilter}
                         onChange={(e) => setProductCategoryFilter(e.target.value)}
-                        className="px-3 py-2 text-xs font-semibold rounded-lg border border-[#D4DDD5] bg-white text-[#14271C] focus:outline-none focus:border-[#0B4624]"
+                        className="px-3 py-2 text-xs font-semibold rounded-xl border border-[#1F4A2E] bg-[#05140B] text-white focus:outline-none focus:border-[#E5BC4A]"
                       >
                         <option value="all">All Categories</option>
                         {CATEGORY_OPTIONS.map((c) => (
@@ -1415,7 +2471,7 @@ export function AdminDashboard({
                       <select
                         value={productSectionFilter}
                         onChange={(e) => setProductSectionFilter(e.target.value)}
-                        className="px-3 py-2 text-xs font-semibold rounded-lg border border-[#D4DDD5] bg-white text-[#14271C] focus:outline-none focus:border-[#0B4624]"
+                        className="px-3 py-2 text-xs font-semibold rounded-xl border border-[#1F4A2E] bg-[#05140B] text-white focus:outline-none focus:border-[#E5BC4A]"
                       >
                         <option value="all">All Sections</option>
                         <option value="bestseller">Bestsellers</option>
@@ -1427,11 +2483,8 @@ export function AdminDashboard({
                   </div>
 
                   {filteredProducts.length === 0 ? (
-                    <div className="bg-white border border-[#E2E6E2] rounded-xl p-10 text-center space-y-3">
-                      <p className="text-sm font-bold text-[#14271C]">No matching products found</p>
-                      <p className="text-xs text-[#647569]">
-                        Clear your active search filters or add a new herbal formulation.
-                      </p>
+                    <div className="bg-[#0A2213] border border-[#1A4228] rounded-2xl p-10 text-center space-y-3">
+                      <p className="text-sm font-bold text-white">No matching products found</p>
                       <button
                         type="button"
                         onClick={() => {
@@ -1439,31 +2492,31 @@ export function AdminDashboard({
                           setProductCategoryFilter('all');
                           setProductSectionFilter('all');
                         }}
-                        className="px-4 py-2 rounded-lg border border-[#D4DDD5] text-xs font-semibold text-[#14271C] hover:bg-[#F5F7F5] cursor-pointer"
+                        className="px-4 py-2 rounded-xl border border-[#245636] text-xs font-semibold text-white hover:bg-[#11311D] cursor-pointer"
                       >
                         Reset Filters
                       </button>
                     </div>
                   ) : productViewMode === 'table' ? (
-                    <div className="bg-white border border-[#E2E6E2] rounded-xl overflow-hidden">
+                    <div className="bg-[#0A2213] border border-[#1A4228] rounded-2xl overflow-hidden">
                       <div className="overflow-x-auto">
                         <table className="w-full text-left border-collapse">
                           <thead>
-                            <tr className="border-b border-[#E2E6E2] bg-[#FAFBFA] text-[11px] font-semibold uppercase tracking-wider text-[#647569]">
+                            <tr className="border-b border-[#163A23] bg-[#071A0E] text-[11px] font-semibold uppercase tracking-wider text-[#8EB098]">
                               <th className="py-3 px-4">Product</th>
                               <th className="py-3 px-4">Category · Section</th>
-                              <th className="py-3 px-4">Pack Size</th>
+                              <th className="py-3 px-4">Pack</th>
                               <th className="py-3 px-4 text-right">Price</th>
                               <th className="py-3 px-4 text-right">Sold</th>
                               <th className="py-3 px-4 text-right">Actions</th>
                             </tr>
                           </thead>
-                          <tbody className="divide-y divide-[#EEF2EE] text-xs">
+                          <tbody className="divide-y divide-[#13331F] text-xs">
                             {filteredProducts.map((product) => (
-                              <tr key={product.id} className="hover:bg-[#FAFBFA]">
+                              <tr key={product.id} className="hover:bg-[#0E2B19]">
                                 <td className="py-3 px-4">
-                                  <div className="flex items-center gap-3 min-w-[220px]">
-                                    <div className="w-11 h-11 rounded-lg bg-[#F5F6F3] border border-[#E5EAE5] flex items-center justify-center shrink-0 overflow-hidden">
+                                  <div className="flex items-center gap-3 min-w-[230px]">
+                                    <div className="w-11 h-11 rounded-lg bg-[#FAF8F4] border border-[#245636] flex items-center justify-center shrink-0 overflow-hidden">
                                       {product.customImage ? (
                                         <img
                                           src={product.customImage}
@@ -1478,34 +2531,34 @@ export function AdminDashboard({
                                       )}
                                     </div>
                                     <div className="min-w-0">
-                                      <div className="font-bold text-[#14271C] truncate">
+                                      <div className="font-bold text-white truncate">
                                         {product.name}
                                       </div>
-                                      <div className="text-[11px] text-[#647569] truncate">
+                                      <div className="text-[11px] text-[#8EB098] truncate">
                                         {product.subtitle}
                                         {product.badge ? ` · ${product.badge}` : ''}
                                       </div>
                                     </div>
                                   </div>
                                 </td>
-                                <td className="py-3 px-4 text-[#435449] whitespace-nowrap">
-                                  <span className="font-semibold text-[#14271C]">
+                                <td className="py-3 px-4 whitespace-nowrap">
+                                  <span className="font-semibold text-[#E3EFE6]">
                                     {product.categoryLabel}
                                   </span>
                                   {' · '}
-                                  <span className="capitalize text-[#647569]">
+                                  <span className="capitalize text-[#8EB098]">
                                     {product.section || 'bestseller'}
                                   </span>
                                 </td>
-                                <td className="py-3 px-4 text-[#435449] whitespace-nowrap">
+                                <td className="py-3 px-4 text-[#B4D0BE] whitespace-nowrap">
                                   {product.packSize}
                                 </td>
                                 <td className="py-3 px-4 text-right whitespace-nowrap tabular-nums">
-                                  <div className="font-bold text-[#0B4624]">
+                                  <div className="font-bold text-[#E5BC4A]">
                                     {formatPKR(product.price)}
                                   </div>
                                   {product.originalPrice && product.originalPrice > product.price && (
-                                    <div className="text-[11px] text-[#7B8B80]">
+                                    <div className="text-[11px] text-[#7D9E88]">
                                       <span className="line-through">
                                         {formatPKR(product.originalPrice)}
                                       </span>
@@ -1513,7 +2566,7 @@ export function AdminDashboard({
                                     </div>
                                   )}
                                 </td>
-                                <td className="py-3 px-4 text-right font-semibold text-[#14271C] tabular-nums whitespace-nowrap">
+                                <td className="py-3 px-4 text-right font-semibold text-[#4ADE80] tabular-nums whitespace-nowrap">
                                   {product.soldCount}
                                 </td>
                                 <td className="py-3 px-4 text-right whitespace-nowrap">
@@ -1521,9 +2574,9 @@ export function AdminDashboard({
                                     <button
                                       type="button"
                                       onClick={() => openEditProduct(product)}
-                                      className="px-2.5 py-1.5 rounded-md border border-[#D4DDD5] bg-white hover:bg-[#F3F6F3] text-[11px] font-semibold text-[#14271C] inline-flex items-center gap-1 cursor-pointer"
+                                      className="px-2.5 py-1.5 rounded-lg border border-[#245636] bg-[#0D2B19] hover:bg-[#143E24] text-[11px] font-semibold text-white inline-flex items-center gap-1 cursor-pointer"
                                     >
-                                      <Edit3 className="w-3 h-3" />
+                                      <Edit3 className="w-3 h-3 text-[#E5BC4A]" />
                                       <span>Edit</span>
                                     </button>
                                     {confirmDeleteId === product.id ? (
@@ -1532,14 +2585,14 @@ export function AdminDashboard({
                                           type="button"
                                           disabled={saving}
                                           onClick={() => handleDeleteProduct(product.id)}
-                                          className="px-2 py-1.5 rounded-md bg-[#B92B1D] text-white text-[11px] font-bold cursor-pointer"
+                                          className="px-2 py-1.5 rounded-lg bg-[#DC2626] text-white text-[11px] font-bold cursor-pointer"
                                         >
                                           Confirm
                                         </button>
                                         <button
                                           type="button"
                                           onClick={() => setConfirmDeleteId(null)}
-                                          className="px-2 py-1.5 rounded-md border border-[#D4DDD5] text-[11px] font-semibold text-[#54655A] cursor-pointer"
+                                          className="px-2 py-1.5 rounded-lg border border-[#245636] text-[11px] font-semibold text-[#A2C1AC] cursor-pointer"
                                         >
                                           Cancel
                                         </button>
@@ -1548,7 +2601,7 @@ export function AdminDashboard({
                                       <button
                                         type="button"
                                         onClick={() => setConfirmDeleteId(product.id)}
-                                        className="p-1.5 rounded-md border border-[#F2C6BE] bg-[#FDF0EE] hover:bg-[#F9DFDB] text-[#B92B1D] cursor-pointer"
+                                        className="p-1.5 rounded-lg border border-[#612727] bg-[#2B1212] hover:bg-[#3F1919] text-[#FCA5A5] cursor-pointer"
                                         title="Delete product"
                                       >
                                         <Trash2 className="w-3.5 h-3.5" />
@@ -1567,9 +2620,9 @@ export function AdminDashboard({
                       {filteredProducts.map((product) => (
                         <div
                           key={product.id}
-                          className="bg-white border border-[#E2E6E2] rounded-xl p-4 flex gap-3.5 items-start"
+                          className="bg-[#0A2213] border border-[#1A4228] rounded-2xl p-4 flex gap-3.5 items-start"
                         >
-                          <div className="w-20 h-24 rounded-lg bg-[#F5F6F3] border border-[#E5EAE5] flex items-center justify-center shrink-0 overflow-hidden p-1.5">
+                          <div className="w-20 h-24 rounded-xl bg-[#FAF8F4] border border-[#245636] flex items-center justify-center shrink-0 overflow-hidden p-1.5">
                             {product.customImage ? (
                               <img
                                 src={product.customImage}
@@ -1581,19 +2634,19 @@ export function AdminDashboard({
                             )}
                           </div>
                           <div className="flex-1 min-w-0">
-                            <div className="text-[11px] font-semibold text-[#5E7064]">
+                            <div className="text-[11px] font-semibold text-[#8EB098]">
                               {product.categoryLabel} · {product.section || 'bestseller'}
                             </div>
-                            <h3 className="text-sm font-bold text-[#14271C] truncate mt-0.5">
+                            <h3 className="text-sm font-bold text-white truncate mt-0.5">
                               {product.name}
                             </h3>
-                            <p className="text-xs text-[#647569] truncate">{product.subtitle}</p>
+                            <p className="text-xs text-[#8EB098] truncate">{product.subtitle}</p>
                             <div className="mt-2 flex items-baseline gap-2 tabular-nums">
-                              <span className="text-sm font-bold text-[#0B4624]">
+                              <span className="text-sm font-bold text-[#E5BC4A]">
                                 {formatPKR(product.price)}
                               </span>
                               {product.originalPrice && product.originalPrice > product.price && (
-                                <span className="text-xs line-through text-[#88948A]">
+                                <span className="text-xs line-through text-[#6E8E78]">
                                   {formatPKR(product.originalPrice)}
                                 </span>
                               )}
@@ -1602,9 +2655,9 @@ export function AdminDashboard({
                               <button
                                 type="button"
                                 onClick={() => openEditProduct(product)}
-                                className="px-2.5 py-1.5 rounded-md border border-[#D4DDD5] bg-white hover:bg-[#F3F6F3] text-[11px] font-semibold text-[#14271C] inline-flex items-center gap-1 cursor-pointer"
+                                className="px-2.5 py-1.5 rounded-lg border border-[#245636] bg-[#0D2B19] hover:bg-[#143E24] text-[11px] font-semibold text-white inline-flex items-center gap-1 cursor-pointer"
                               >
-                                <Edit3 className="w-3 h-3" />
+                                <Edit3 className="w-3 h-3 text-[#E5BC4A]" />
                                 <span>Edit</span>
                               </button>
                               {confirmDeleteId === product.id ? (
@@ -1613,14 +2666,14 @@ export function AdminDashboard({
                                     type="button"
                                     disabled={saving}
                                     onClick={() => handleDeleteProduct(product.id)}
-                                    className="px-2 py-1.5 rounded-md bg-[#B92B1D] text-white text-[11px] font-bold cursor-pointer"
+                                    className="px-2 py-1.5 rounded-lg bg-[#DC2626] text-white text-[11px] font-bold cursor-pointer"
                                   >
                                     Confirm
                                   </button>
                                   <button
                                     type="button"
                                     onClick={() => setConfirmDeleteId(null)}
-                                    className="px-2 py-1.5 rounded-md border border-[#D4DDD5] text-[11px] font-semibold text-[#54655A] cursor-pointer"
+                                    className="px-2 py-1.5 rounded-lg border border-[#245636] text-[11px] font-semibold text-[#A2C1AC] cursor-pointer"
                                   >
                                     Cancel
                                   </button>
@@ -1629,7 +2682,7 @@ export function AdminDashboard({
                                 <button
                                   type="button"
                                   onClick={() => setConfirmDeleteId(product.id)}
-                                  className="px-2.5 py-1.5 rounded-md border border-[#F2C6BE] bg-[#FDF0EE] hover:bg-[#F9DFDB] text-[#B92B1D] text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                                  className="px-2.5 py-1.5 rounded-lg border border-[#612727] bg-[#2B1212] hover:bg-[#3F1919] text-[#FCA5A5] text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
                                 >
                                   <Trash2 className="w-3 h-3" />
                                   <span>Delete</span>
@@ -1644,43 +2697,39 @@ export function AdminDashboard({
                 </div>
               )}
 
-              {/* ============== 3. HERO, DEALS & UPCOMING TAB ============== */}
+              {/* ============== 3. HERO, DEALS & UPCOMING ============== */}
               {tab === 'hero' && (
                 <div className="space-y-6">
-                  {/* Hero Carousel Editor with Live Visual Preview */}
-                  <section className="bg-white border border-[#E2E6E2] rounded-xl overflow-hidden">
-                    <div className="px-5 py-4 border-b border-[#E2E6E2] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <section className="bg-[#0A2213] border border-[#1A4228] rounded-2xl overflow-hidden">
+                    <div className="px-5 py-4 border-b border-[#163A23] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                       <div>
-                        <h2 className="text-base font-bold text-[#14271C]">
-                          Hero Banner Slides
-                        </h2>
-                        <p className="text-xs text-[#5E7064]">
-                          Edit storefront hero copy, discount badge, and call-to-action buttons
+                        <h2 className="text-base font-bold text-white">Hero Banner Slides</h2>
+                        <p className="text-xs text-[#8EB098]">
+                          Customize storefront headlines, starburst discount badge, and CTA labels
                         </p>
                       </div>
                       <button
                         type="button"
                         disabled={saving}
                         onClick={handleSaveHeroSlides}
-                        className="px-4 py-2 rounded-lg bg-[#0B4624] hover:bg-[#125A31] disabled:opacity-60 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+                        className="px-4 py-2 rounded-xl bg-gradient-to-r from-[#E8BE54] to-[#C8962D] disabled:opacity-60 text-[#081A0E] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
                       >
-                        <Check className="w-3.5 h-3.5 text-[#E5BC4A]" />
+                        <Check className="w-3.5 h-3.5" />
                         <span>Save Hero Slides</span>
                       </button>
                     </div>
 
                     <div className="p-5 space-y-5">
-                      {/* Slide Selector */}
                       <div className="flex flex-wrap gap-2">
                         {heroSlidesDraft.map((slide, idx) => (
                           <button
                             key={slide.id}
                             type="button"
                             onClick={() => setActiveHeroIdx(idx)}
-                            className={`px-3.5 py-2 rounded-lg text-xs font-semibold border cursor-pointer whitespace-nowrap ${
+                            className={`px-3.5 py-2 rounded-xl text-xs font-semibold border cursor-pointer whitespace-nowrap ${
                               activeHeroIdx === idx
-                                ? 'bg-[#0B4624] text-white border-[#0B4624]'
-                                : 'bg-[#FAFBF9] text-[#3B4C41] border-[#D4DDD5] hover:bg-[#EFF3EF]'
+                                ? 'bg-[#E5BC4A] text-[#081A0E] border-[#E5BC4A]'
+                                : 'bg-[#05140B] text-[#A2C1AC] border-[#1F4A2E] hover:text-white'
                             }`}
                           >
                             Slide {idx + 1} · {slide.id}
@@ -1690,10 +2739,9 @@ export function AdminDashboard({
 
                       {heroSlidesDraft[activeHeroIdx] && (
                         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-                          {/* Slide Form Fields */}
                           <div className="lg:col-span-7 space-y-4">
                             <div>
-                              <label className="block text-xs font-bold text-[#14271C] mb-1.5">
+                              <label className="block text-xs font-semibold text-[#CBE0D1] mb-1.5">
                                 Headline (use line break for 2 lines)
                               </label>
                               <textarea
@@ -1707,13 +2755,13 @@ export function AdminDashboard({
                                   };
                                   setHeroSlidesDraft(next);
                                 }}
-                                className="w-full px-3 py-2 text-xs rounded-lg border border-[#CFD8D0] focus:outline-none focus:border-[#0B4624]"
+                                className="w-full px-3 py-2.5 text-xs rounded-xl bg-[#05140B] border border-[#1F4A2E] text-white focus:outline-none focus:border-[#E5BC4A]"
                               />
                             </div>
 
                             <div className="grid grid-cols-3 gap-3">
                               <div>
-                                <label className="block text-xs font-bold text-[#14271C] mb-1.5">
+                                <label className="block text-xs font-semibold text-[#CBE0D1] mb-1.5">
                                   Badge Top
                                 </label>
                                 <input
@@ -1726,11 +2774,11 @@ export function AdminDashboard({
                                     };
                                     setHeroSlidesDraft(next);
                                   }}
-                                  className="w-full px-3 py-2 text-xs rounded-lg border border-[#CFD8D0] focus:outline-none focus:border-[#0B4624]"
+                                  className="w-full px-3 py-2 text-xs rounded-xl bg-[#05140B] border border-[#1F4A2E] text-white focus:outline-none focus:border-[#E5BC4A]"
                                 />
                               </div>
                               <div>
-                                <label className="block text-xs font-bold text-[#14271C] mb-1.5">
+                                <label className="block text-xs font-semibold text-[#CBE0D1] mb-1.5">
                                   Badge Highlight
                                 </label>
                                 <input
@@ -1743,11 +2791,11 @@ export function AdminDashboard({
                                     };
                                     setHeroSlidesDraft(next);
                                   }}
-                                  className="w-full px-3 py-2 text-xs rounded-lg border border-[#CFD8D0] focus:outline-none focus:border-[#0B4624]"
+                                  className="w-full px-3 py-2 text-xs rounded-xl bg-[#05140B] border border-[#1F4A2E] text-white focus:outline-none focus:border-[#E5BC4A]"
                                 />
                               </div>
                               <div>
-                                <label className="block text-xs font-bold text-[#14271C] mb-1.5">
+                                <label className="block text-xs font-semibold text-[#CBE0D1] mb-1.5">
                                   Badge Bottom
                                 </label>
                                 <input
@@ -1760,14 +2808,14 @@ export function AdminDashboard({
                                     };
                                     setHeroSlidesDraft(next);
                                   }}
-                                  className="w-full px-3 py-2 text-xs rounded-lg border border-[#CFD8D0] focus:outline-none focus:border-[#0B4624]"
+                                  className="w-full px-3 py-2 text-xs rounded-xl bg-[#05140B] border border-[#1F4A2E] text-white focus:outline-none focus:border-[#E5BC4A]"
                                 />
                               </div>
                             </div>
 
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                               <div>
-                                <label className="block text-xs font-bold text-[#14271C] mb-1.5">
+                                <label className="block text-xs font-semibold text-[#CBE0D1] mb-1.5">
                                   Primary CTA Button
                                 </label>
                                 <input
@@ -1780,11 +2828,11 @@ export function AdminDashboard({
                                     };
                                     setHeroSlidesDraft(next);
                                   }}
-                                  className="w-full px-3 py-2 text-xs rounded-lg border border-[#CFD8D0] focus:outline-none focus:border-[#0B4624]"
+                                  className="w-full px-3 py-2 text-xs rounded-xl bg-[#05140B] border border-[#1F4A2E] text-white focus:outline-none focus:border-[#E5BC4A]"
                                 />
                               </div>
                               <div>
-                                <label className="block text-xs font-bold text-[#14271C] mb-1.5">
+                                <label className="block text-xs font-semibold text-[#CBE0D1] mb-1.5">
                                   Secondary CTA Button
                                 </label>
                                 <input
@@ -1797,18 +2845,18 @@ export function AdminDashboard({
                                     };
                                     setHeroSlidesDraft(next);
                                   }}
-                                  className="w-full px-3 py-2 text-xs rounded-lg border border-[#CFD8D0] focus:outline-none focus:border-[#0B4624]"
+                                  className="w-full px-3 py-2 text-xs rounded-xl bg-[#05140B] border border-[#1F4A2E] text-white focus:outline-none focus:border-[#E5BC4A]"
                                 />
                               </div>
                             </div>
                           </div>
 
-                          {/* Live Storefront Preview */}
-                          <div className="lg:col-span-5 rounded-xl bg-[#014024] text-white p-5 relative overflow-hidden border border-[#0B5229]">
+                          {/* Live Storefront Banner Preview */}
+                          <div className="lg:col-span-5 rounded-2xl bg-[#014024] text-white p-5 border border-[#286B43]">
                             <div className="flex items-start justify-between gap-3">
                               <div className="space-y-3 min-w-0">
                                 <span className="text-[10px] font-bold uppercase tracking-widest text-[#E5BC4A]">
-                                  Live Banner Preview
+                                  Live Storefront Preview
                                 </span>
                                 <h3 className="text-xl font-bold leading-tight whitespace-pre-line text-white">
                                   {heroSlidesDraft[activeHeroIdx].title}
@@ -1834,24 +2882,23 @@ export function AdminDashboard({
                     </div>
                   </section>
 
-                  {/* Custom Remedy Basket Presets */}
-                  <section className="bg-white border border-[#E2E6E2] rounded-xl overflow-hidden">
-                    <div className="px-5 py-4 border-b border-[#E2E6E2] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <section className="bg-[#0A2213] border border-[#1A4228] rounded-2xl overflow-hidden">
+                    <div className="px-5 py-4 border-b border-[#163A23] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                       <div>
-                        <h2 className="text-base font-bold text-[#14271C]">
+                        <h2 className="text-base font-bold text-white">
                           Custom Remedy Basket Presets
                         </h2>
-                        <p className="text-xs text-[#5E7064]">
-                          Configure basket titles, fixed bundle prices, and default formulations
+                        <p className="text-xs text-[#8EB098]">
+                          Set bundle names, fixed basket prices, and default formulations
                         </p>
                       </div>
                       <button
                         type="button"
                         disabled={saving}
                         onClick={handleSavePresets}
-                        className="px-4 py-2 rounded-lg bg-[#0B4624] hover:bg-[#125A31] disabled:opacity-60 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+                        className="px-4 py-2 rounded-xl bg-gradient-to-r from-[#E8BE54] to-[#C8962D] disabled:opacity-60 text-[#081A0E] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
                       >
-                        <Check className="w-3.5 h-3.5 text-[#E5BC4A]" />
+                        <Check className="w-3.5 h-3.5" />
                         <span>Save Basket Deals</span>
                       </button>
                     </div>
@@ -1860,24 +2907,24 @@ export function AdminDashboard({
                       {presetsDraft.map((preset, idx) => (
                         <div
                           key={preset.id}
-                          className="p-4 rounded-xl border border-[#E2E6E2] bg-[#FAFBF9] space-y-3"
+                          className="p-4 rounded-xl border border-[#193F27] bg-[#06160C] space-y-3"
                         >
                           <div className="flex items-center gap-3">
-                            <div className="w-12 h-12 rounded-lg bg-white border border-[#E2E6E2] flex items-center justify-center shrink-0">
+                            <div className="w-12 h-12 rounded-lg bg-[#FAF8F4] border border-[#245636] flex items-center justify-center shrink-0">
                               <ProductVisual visual={preset.visual} className="w-10 h-10" />
                             </div>
                             <div className="min-w-0 flex-1">
-                              <div className="text-[11px] font-semibold text-[#647569]">
+                              <div className="text-[11px] font-semibold text-[#E5BC4A]">
                                 Preset #{idx + 1}
                               </div>
-                              <div className="text-xs font-bold text-[#14271C] truncate">
+                              <div className="text-xs font-bold text-white truncate">
                                 {preset.name}
                               </div>
                             </div>
                           </div>
 
                           <div>
-                            <label className="block text-[11px] font-bold text-[#14271C] mb-1">
+                            <label className="block text-[11px] font-semibold text-[#CBE0D1] mb-1">
                               Basket Name
                             </label>
                             <input
@@ -1887,13 +2934,13 @@ export function AdminDashboard({
                                 next[idx] = { ...next[idx], name: e.target.value };
                                 setPresetsDraft(next);
                               }}
-                              className="w-full px-3 py-2 text-xs rounded-lg bg-white border border-[#CFD8D0] focus:outline-none focus:border-[#0B4624]"
+                              className="w-full px-3 py-2 text-xs rounded-lg bg-[#0B2314] border border-[#1F4A2E] text-white focus:outline-none focus:border-[#E5BC4A]"
                             />
                           </div>
 
                           <div className="grid grid-cols-2 gap-2.5">
                             <div>
-                              <label className="block text-[11px] font-bold text-[#14271C] mb-1">
+                              <label className="block text-[11px] font-semibold text-[#CBE0D1] mb-1">
                                 Price (PKR)
                               </label>
                               <input
@@ -1908,11 +2955,11 @@ export function AdminDashboard({
                                   };
                                   setPresetsDraft(next);
                                 }}
-                                className="w-full px-3 py-2 text-xs rounded-lg bg-white border border-[#CFD8D0] tabular-nums focus:outline-none focus:border-[#0B4624]"
+                                className="w-full px-3 py-2 text-xs rounded-lg bg-[#0B2314] border border-[#1F4A2E] text-white tabular-nums focus:outline-none focus:border-[#E5BC4A]"
                               />
                             </div>
                             <div>
-                              <label className="block text-[11px] font-bold text-[#14271C] mb-1">
+                              <label className="block text-[11px] font-semibold text-[#CBE0D1] mb-1">
                                 Visual Style
                               </label>
                               <select
@@ -1925,7 +2972,7 @@ export function AdminDashboard({
                                   };
                                   setPresetsDraft(next);
                                 }}
-                                className="w-full px-2.5 py-2 text-xs rounded-lg bg-white border border-[#CFD8D0] focus:outline-none focus:border-[#0B4624]"
+                                className="w-full px-2.5 py-2 text-xs rounded-lg bg-[#0B2314] border border-[#1F4A2E] text-white focus:outline-none focus:border-[#E5BC4A]"
                               >
                                 {VISUAL_OPTIONS.map((v) => (
                                   <option key={v.value} value={v.value}>
@@ -1937,7 +2984,7 @@ export function AdminDashboard({
                           </div>
 
                           <div>
-                            <div className="text-[11px] font-bold text-[#14271C] mb-1.5">
+                            <div className="text-[11px] font-semibold text-[#CBE0D1] mb-1.5">
                               Default Remedies ({preset.defaultProductIds.length} selected)
                             </div>
                             <div className="max-h-28 overflow-y-auto space-y-1 pr-1">
@@ -1946,7 +2993,7 @@ export function AdminDashboard({
                                 return (
                                   <label
                                     key={p.id}
-                                    className="flex items-center gap-2 text-[11px] text-[#3B4C41] cursor-pointer"
+                                    className="flex items-center gap-2 text-[11px] text-[#A2C1AC] cursor-pointer hover:text-white"
                                   >
                                     <input
                                       type="checkbox"
@@ -1962,7 +3009,7 @@ export function AdminDashboard({
                                         };
                                         setPresetsDraft(next);
                                       }}
-                                      className="accent-[#0B4624]"
+                                      className="accent-[#E5BC4A]"
                                     />
                                     <span className="truncate">{p.name}</span>
                                   </label>
@@ -1975,15 +3022,12 @@ export function AdminDashboard({
                     </div>
                   </section>
 
-                  {/* Upcoming Formulations */}
-                  <section className="bg-white border border-[#E2E6E2] rounded-xl overflow-hidden">
-                    <div className="px-5 py-4 border-b border-[#E2E6E2] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <section className="bg-[#0A2213] border border-[#1A4228] rounded-2xl overflow-hidden">
+                    <div className="px-5 py-4 border-b border-[#163A23] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                       <div>
-                        <h2 className="text-base font-bold text-[#14271C]">
-                          Upcoming Formulations
-                        </h2>
-                        <p className="text-xs text-[#5E7064]">
-                          Products highlighted in the &ldquo;Coming Soon&rdquo; storefront strip
+                        <h2 className="text-base font-bold text-white">Upcoming Formulations</h2>
+                        <p className="text-xs text-[#8EB098]">
+                          Items showcased in the Coming Soon section
                         </p>
                       </div>
                       <div className="flex items-center gap-2 shrink-0">
@@ -1999,18 +3043,18 @@ export function AdminDashboard({
                               },
                             ])
                           }
-                          className="px-3 py-2 rounded-lg border border-[#D4DDD5] bg-white hover:bg-[#F5F7F5] text-xs font-semibold text-[#14271C] inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                          className="px-3 py-2 rounded-xl border border-[#1F4A2E] bg-[#05140B] hover:bg-[#0D2B19] text-xs font-semibold text-white inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
                         >
-                          <Plus className="w-3.5 h-3.5" />
-                          <span>Add Item</span>
+                          <Plus className="w-3.5 h-3.5 text-[#E5BC4A]" />
+                          <span>Add Slot</span>
                         </button>
                         <button
                           type="button"
                           disabled={saving}
                           onClick={handleSaveUpcoming}
-                          className="px-4 py-2 rounded-lg bg-[#0B4624] hover:bg-[#125A31] disabled:opacity-60 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                          className="px-4 py-2 rounded-xl bg-gradient-to-r from-[#E8BE54] to-[#C8962D] disabled:opacity-60 text-[#081A0E] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
                         >
-                          <Check className="w-3.5 h-3.5 text-[#E5BC4A]" />
+                          <Check className="w-3.5 h-3.5" />
                           <span>Save Upcoming</span>
                         </button>
                       </div>
@@ -2020,10 +3064,10 @@ export function AdminDashboard({
                       {upcomingDraft.map((item, idx) => (
                         <div
                           key={item.id}
-                          className="p-3.5 rounded-xl border border-[#E2E6E2] bg-[#FAFBF9] space-y-2.5"
+                          className="p-3.5 rounded-xl border border-[#193F27] bg-[#06160C] space-y-2.5"
                         >
                           <div className="flex items-center justify-between gap-2">
-                            <span className="text-[11px] font-semibold text-[#647569]">
+                            <span className="text-[11px] font-semibold text-[#E5BC4A]">
                               Slot #{idx + 1}
                             </span>
                             {upcomingDraft.length > 1 && (
@@ -2032,7 +3076,7 @@ export function AdminDashboard({
                                 onClick={() =>
                                   setUpcomingDraft((prev) => prev.filter((_, i) => i !== idx))
                                 }
-                                className="text-[#B92B1D] hover:opacity-75 cursor-pointer"
+                                className="text-[#FCA5A5] hover:opacity-80 cursor-pointer"
                                 title="Remove slot"
                               >
                                 <Trash2 className="w-3.5 h-3.5" />
@@ -2046,7 +3090,7 @@ export function AdminDashboard({
                               next[idx] = { ...next[idx], name: e.target.value };
                               setUpcomingDraft(next);
                             }}
-                            className="w-full px-3 py-2 text-xs rounded-lg bg-white border border-[#CFD8D0] focus:outline-none focus:border-[#0B4624]"
+                            className="w-full px-3 py-2 text-xs rounded-lg bg-[#0B2314] border border-[#1F4A2E] text-white focus:outline-none focus:border-[#E5BC4A]"
                           />
                           <select
                             value={item.visual}
@@ -2058,7 +3102,7 @@ export function AdminDashboard({
                               };
                               setUpcomingDraft(next);
                             }}
-                            className="w-full px-3 py-2 text-xs rounded-lg bg-white border border-[#CFD8D0] focus:outline-none focus:border-[#0B4624]"
+                            className="w-full px-3 py-2 text-xs rounded-lg bg-[#0B2314] border border-[#1F4A2E] text-white focus:outline-none focus:border-[#E5BC4A]"
                           >
                             {VISUAL_OPTIONS.map((v) => (
                               <option key={v.value} value={v.value}>
@@ -2073,16 +3117,16 @@ export function AdminDashboard({
                 </div>
               )}
 
-              {/* ============== 4. ORDERS TAB ============== */}
+              {/* ============== 4. ORDERS & COURIER ============== */}
               {tab === 'orders' && (
                 <div className="space-y-5">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                     <div>
-                      <h1 className="text-xl font-bold text-[#14271C]">
-                        Customer Orders & Fulfillment
+                      <h1 className="text-xl font-bold text-white">
+                        Customer Orders &amp; Courier Dispatch
                       </h1>
-                      <p className="text-xs text-[#5E7064] mt-0.5 tabular-nums">
-                        {filteredOrders.length} orders displayed · Total revenue{' '}
+                      <p className="text-xs text-[#8EB098] mt-0.5 tabular-nums">
+                        {filteredOrders.length} orders displayed · Total{' '}
                         {formatPKR(
                           filteredOrders.reduce((s, o) => s + (Number(o.total) || 0), 0)
                         )}
@@ -2092,25 +3136,24 @@ export function AdminDashboard({
                       type="button"
                       disabled={filteredOrders.length === 0}
                       onClick={handleExportOrdersCsv}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[#D4DDD5] bg-white hover:bg-[#F5F7F5] disabled:opacity-50 text-xs font-semibold text-[#14271C] cursor-pointer whitespace-nowrap shrink-0"
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[#245636] bg-[#0A2213] hover:bg-[#11311D] disabled:opacity-50 text-xs font-semibold text-white cursor-pointer whitespace-nowrap shrink-0"
                     >
-                      <Download className="w-3.5 h-3.5 text-[#0B4624]" />
+                      <Download className="w-3.5 h-3.5 text-[#E5BC4A]" />
                       <span>Export Orders CSV</span>
                     </button>
                   </div>
 
-                  {/* Filter Controls */}
-                  <div className="bg-white border border-[#E2E6E2] rounded-xl p-3.5 flex flex-col lg:flex-row gap-3 lg:items-center justify-between">
+                  <div className="bg-[#0A2213] border border-[#1A4228] rounded-2xl p-3.5 flex flex-col lg:flex-row gap-3 lg:items-center justify-between">
                     <div className="flex flex-wrap gap-1.5">
                       {(['all', ...ORDER_STATUSES] as const).map((status) => (
                         <button
                           key={status}
                           type="button"
                           onClick={() => setOrderStatusFilter(status)}
-                          className={`px-3 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer whitespace-nowrap ${
+                          className={`px-3 py-1.5 rounded-xl text-xs font-semibold border cursor-pointer whitespace-nowrap ${
                             orderStatusFilter === status
-                              ? 'bg-[#0B4624] text-white border-[#0B4624]'
-                              : 'bg-[#FAFBF9] text-[#435449] border-[#D4DDD5] hover:bg-[#EFF3EF]'
+                              ? 'bg-[#E5BC4A] text-[#081A0E] border-[#E5BC4A]'
+                              : 'bg-[#05140B] text-[#A2C1AC] border-[#1F4A2E] hover:text-white'
                           }`}
                         >
                           {status === 'all' ? 'All Orders' : status}
@@ -2118,66 +3161,92 @@ export function AdminDashboard({
                       ))}
                     </div>
                     <div className="relative w-full lg:w-72">
-                      <Search className="w-4 h-4 text-[#6B7A6F] absolute left-3 top-1/2 -translate-y-1/2" />
+                      <Search className="w-4 h-4 text-[#789F86] absolute left-3 top-1/2 -translate-y-1/2" />
                       <input
                         type="text"
                         value={orderSearch}
                         onChange={(e) => setOrderSearch(e.target.value)}
                         placeholder="Search ref, customer, phone, city..."
-                        className="w-full pl-9 pr-3 py-2 text-xs rounded-lg border border-[#D4DDD5] bg-[#FAFBF9] focus:bg-white focus:outline-none focus:border-[#0B4624]"
+                        className="w-full pl-9 pr-3 py-2 text-xs rounded-xl border border-[#1F4A2E] bg-[#05140B] text-white placeholder-[#5B7E68] focus:outline-none focus:border-[#E5BC4A]"
                       />
                     </div>
                   </div>
 
                   {filteredOrders.length === 0 ? (
-                    <div className="bg-white border border-[#E2E6E2] rounded-xl p-10 text-center space-y-2">
-                      <p className="text-sm font-bold text-[#14271C]">No matching orders</p>
-                      <p className="text-xs text-[#647569]">
+                    <div className="bg-[#0A2213] border border-[#1A4228] rounded-2xl p-10 text-center space-y-2">
+                      <p className="text-sm font-bold text-white">No matching orders</p>
+                      <p className="text-xs text-[#8EB098]">
                         Orders placed on the public storefront will appear here for courier dispatch.
                       </p>
                     </div>
                   ) : (
-                    <div className="bg-white border border-[#E2E6E2] rounded-xl overflow-hidden">
+                    <div className="bg-[#0A2213] border border-[#1A4228] rounded-2xl overflow-hidden">
                       <div className="overflow-x-auto">
                         <table className="w-full text-left border-collapse">
                           <thead>
-                            <tr className="border-b border-[#E2E6E2] bg-[#FAFBFA] text-[11px] font-semibold uppercase tracking-wider text-[#647569]">
+                            <tr className="border-b border-[#163A23] bg-[#071A0E] text-[11px] font-semibold uppercase tracking-wider text-[#8EB098]">
                               <th className="py-3 px-4">Order Ref</th>
-                              <th className="py-3 px-4">Customer & Contact</th>
-                              <th className="py-3 px-4">Delivery</th>
+                              <th className="py-3 px-4">Customer &amp; Contact</th>
+                              <th className="py-3 px-4">Payment</th>
                               <th className="py-3 px-4 text-right">Total</th>
-                              <th className="py-3 px-4">Fulfillment Status</th>
-                              <th className="py-3 px-4 text-right">Details</th>
+                              <th className="py-3 px-4">Order Progress</th>
+                              <th className="py-3 px-4 text-right">Receipt</th>
                             </tr>
                           </thead>
-                          <tbody className="divide-y divide-[#EEF2EE] text-xs">
+                          <tbody className="divide-y divide-[#13331F] text-xs">
                             {filteredOrders.map((order) => {
                               const expanded = expandedOrderRef === order.orderRef;
+                              const paymentStatus = getOrderPaymentStatus(order);
+                              const isPaid = paymentStatus === 'Paid';
+                              const currentLocation =
+                                order.trackingLocation ||
+                                getDefaultTrackingLocation(order.status, order.city);
+                              const draftLoc =
+                                locationDrafts[order.orderRef] ?? currentLocation;
+
                               return (
                                 <React.Fragment key={order.orderRef}>
-                                  <tr className="hover:bg-[#FAFBFA]">
+                                  <tr className="hover:bg-[#0E2B19]">
                                     <td className="py-3.5 px-4 tabular-nums whitespace-nowrap">
-                                      <div className="font-bold text-[#0B4624]">{order.orderRef}</div>
-                                      <div className="text-[11px] text-[#647569]">
+                                      <div className="font-bold text-[#E5BC4A]">#{order.orderRef}</div>
+                                      <div className="text-[11px] text-[#8EB098]">
                                         {formatShortDate(order.createdAt)}
                                       </div>
                                     </td>
                                     <td className="py-3.5 px-4">
-                                      <div className="font-bold text-[#14271C]">{order.customerName}</div>
-                                      <div className="text-[11px] text-[#5E7064] tabular-nums">
+                                      <div className="font-bold text-white">{order.customerName}</div>
+                                      <div className="text-[11px] text-[#8EB098] tabular-nums">
                                         {order.phone} · {order.city}
                                       </div>
                                     </td>
-                                    <td className="py-3.5 px-4 text-[#435449] whitespace-nowrap">
-                                      <span className="capitalize font-medium">
-                                        {order.deliveryMethod}
-                                      </span>
-                                      {' · '}
-                                      <span className="uppercase">{order.paymentMethod}</span>
+                                    <td className="py-3.5 px-4 whitespace-nowrap">
+                                      <div className="flex items-center gap-2">
+                                        <span className="text-[11px] text-[#B4D0BE] capitalize">
+                                          {order.deliveryMethod} · {order.paymentMethod.toUpperCase()}
+                                        </span>
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            handleOrderUpdate(
+                                              order.orderRef,
+                                              { paymentStatus: isPaid ? 'Pending' : 'Paid' },
+                                              `Order #${order.orderRef} payment marked ${isPaid ? 'Pending' : 'Paid'}.`
+                                            )
+                                          }
+                                          className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase cursor-pointer transition-colors ${
+                                            isPaid
+                                              ? 'bg-[#175B32] text-[#86EFAC] hover:bg-[#1E7541]'
+                                              : 'bg-[#4B370E] text-[#FCD34D] hover:bg-[#664A12]'
+                                          }`}
+                                          title="Click to toggle Paid / Pending"
+                                        >
+                                          {isPaid ? 'Paid' : 'Pending'}
+                                        </button>
+                                      </div>
                                     </td>
-                                    <td className="py-3.5 px-4 text-right font-bold text-[#14271C] tabular-nums whitespace-nowrap">
+                                    <td className="py-3.5 px-4 text-right font-bold text-white tabular-nums whitespace-nowrap">
                                       {formatPKR(order.total)}
-                                      <div className="text-[11px] font-normal text-[#647569]">
+                                      <div className="text-[11px] font-normal text-[#8EB098]">
                                         {order.items.length} item(s)
                                       </div>
                                     </td>
@@ -2185,12 +3254,13 @@ export function AdminDashboard({
                                       <select
                                         value={order.status}
                                         onChange={(e) =>
-                                          handleOrderStatus(
+                                          handleOrderUpdate(
                                             order.orderRef,
-                                            e.target.value as OrderRecord['status']
+                                            { status: e.target.value as OrderRecord['status'] },
+                                            `Order #${order.orderRef} marked ${e.target.value}.`
                                           )
                                         }
-                                        className="px-2.5 py-1.5 rounded-lg border border-[#CFD8D0] bg-white text-xs font-semibold text-[#14271C] focus:outline-none focus:border-[#0B4624] cursor-pointer"
+                                        className="px-2.5 py-1.5 rounded-lg border border-[#1F4A2E] bg-[#05140B] text-xs font-semibold text-white focus:outline-none focus:border-[#E5BC4A] cursor-pointer"
                                       >
                                         {ORDER_STATUSES.map((st) => (
                                           <option key={st} value={st}>
@@ -2205,9 +3275,9 @@ export function AdminDashboard({
                                         onClick={() =>
                                           setExpandedOrderRef(expanded ? null : order.orderRef)
                                         }
-                                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-[#D4DDD5] bg-white hover:bg-[#F3F6F3] text-[11px] font-semibold text-[#14271C] cursor-pointer"
+                                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#245636] bg-[#0D2B19] hover:bg-[#143E24] text-[11px] font-semibold text-white cursor-pointer"
                                       >
-                                        <span>{expanded ? 'Hide' : 'Inspect'}</span>
+                                        <span>{expanded ? 'Close' : 'Inspect'}</span>
                                         {expanded ? (
                                           <ChevronUp className="w-3.5 h-3.5" />
                                         ) : (
@@ -2218,62 +3288,114 @@ export function AdminDashboard({
                                   </tr>
 
                                   {expanded && (
-                                    <tr className="bg-[#FAFBF9]">
-                                      <td colSpan={6} className="p-4 border-t border-[#EAEFEA]">
+                                    <tr className="bg-[#06160C]">
+                                      <td colSpan={6} className="p-4 border-t border-[#163A23]">
                                         <div className="grid grid-cols-1 md:grid-cols-12 gap-4">
-                                          <div className="md:col-span-5 space-y-2 text-xs">
-                                            <div className="font-bold text-[#14271C] flex items-center gap-1.5">
-                                              <MapPin className="w-3.5 h-3.5 text-[#0B4624]" />
-                                              <span>Shipping Details</span>
-                                            </div>
-                                            <p className="text-[#435449]">
-                                              {order.address}, {order.city}
-                                              {order.postalCode ? ` (${order.postalCode})` : ''}
-                                            </p>
-                                            {order.email && (
-                                              <p className="text-[#5E7064]">Email: {order.email}</p>
-                                            )}
-                                            {order.notes && (
-                                              <p className="text-[#435449] bg-white p-2.5 rounded-lg border border-[#E2E6E2]">
-                                                Customer Note: {order.notes}
+                                          <div className="md:col-span-5 space-y-3 text-xs">
+                                            <div className="space-y-1">
+                                              <div className="font-bold text-[#E5BC4A] flex items-center gap-1.5">
+                                                <MapPin className="w-3.5 h-3.5" />
+                                                <span>Shipping Address &amp; ETA</span>
+                                              </div>
+                                              <p className="text-[#E3EFE6]">
+                                                {order.address}, {order.city}
+                                                {order.postalCode ? ` (${order.postalCode})` : ''}
                                               </p>
-                                            )}
-                                            <p className="text-[#5E7064]">
-                                              Estimated Delivery: {order.estimatedDelivery}
-                                            </p>
+                                              {order.email && (
+                                                <p className="text-[#8EB098]">Email: {order.email}</p>
+                                              )}
+                                              {order.notes && (
+                                                <p className="text-[#D1E3D7] bg-[#0B2314] p-2.5 rounded-lg border border-[#1B4229]">
+                                                  Note: {order.notes}
+                                                </p>
+                                              )}
+                                              <p className="text-[#8EB098]">
+                                                ETA: {order.estimatedDelivery} &middot;{' '}
+                                                {getPaymentMethodLabel(order.paymentMethod)} (
+                                                <strong className={isPaid ? 'text-[#4ADE80]' : 'text-[#FCD34D]'}>
+                                                  {isPaid ? 'PAID' : 'NOT PAID YET'}
+                                                </strong>
+                                                )
+                                              </p>
+                                            </div>
+
+                                            {/* Live Courier Location Editor */}
+                                            <div className="bg-[#0B2314] border border-[#1B4229] rounded-xl p-3 space-y-2">
+                                              <div className="font-bold text-white flex items-center gap-1.5">
+                                                <Truck className="w-3.5 h-3.5 text-[#E5BC4A]" />
+                                                <span>Live Parcel Checkpoint / Location</span>
+                                              </div>
+                                              <div className="flex gap-2">
+                                                <input
+                                                  type="text"
+                                                  value={draftLoc}
+                                                  onChange={(e) =>
+                                                    setLocationDrafts((prev) => ({
+                                                      ...prev,
+                                                      [order.orderRef]: e.target.value,
+                                                    }))
+                                                  }
+                                                  placeholder="e.g. Dispatched via TCS Lahore Hub"
+                                                  className="flex-1 px-2.5 py-1.5 rounded-lg border border-[#1F4A2E] bg-[#05140B] text-xs text-white focus:outline-none focus:border-[#E5BC4A]"
+                                                />
+                                                <button
+                                                  type="button"
+                                                  onClick={() =>
+                                                    handleOrderUpdate(
+                                                      order.orderRef,
+                                                      { trackingLocation: draftLoc },
+                                                      `Location updated for #${order.orderRef}.`
+                                                    )
+                                                  }
+                                                  className="px-3 py-1.5 rounded-lg bg-[#E5BC4A] hover:bg-[#D4AA3A] text-[#082213] text-[11px] font-bold cursor-pointer shrink-0"
+                                                >
+                                                  Save
+                                                </button>
+                                              </div>
+                                            </div>
                                           </div>
 
                                           <div className="md:col-span-7 space-y-2 text-xs">
-                                            <div className="font-bold text-[#14271C]">
-                                              Ordered Items & Totals
+                                            <div className="flex items-center justify-between gap-2">
+                                              <span className="font-bold text-white">
+                                                Itemized Receipt ({order.items.reduce((s, i) => s + i.quantity, 0)} units)
+                                              </span>
+                                              <button
+                                                type="button"
+                                                onClick={() => downloadOrderReceipt(order)}
+                                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-[#245636] bg-[#0D2B19] hover:bg-[#143E24] text-[11px] font-semibold text-[#E5BC4A] cursor-pointer"
+                                              >
+                                                <Download className="w-3 h-3" />
+                                                <span>Download Receipt</span>
+                                              </button>
                                             </div>
-                                            <div className="bg-white border border-[#E2E6E2] rounded-lg divide-y divide-[#EEF2EE]">
+                                            <div className="bg-[#0B2314] border border-[#1B4229] rounded-xl divide-y divide-[#153922]">
                                               {order.items.map((item, idx) => (
                                                 <div
                                                   key={`${item.id}-${idx}`}
                                                   className="px-3 py-2 flex items-center justify-between gap-2"
                                                 >
                                                   <div>
-                                                    <span className="font-semibold text-[#14271C]">
+                                                    <span className="font-semibold text-white">
                                                       {item.name}
                                                     </span>{' '}
-                                                    <span className="text-[#647569] tabular-nums">
-                                                      × {item.quantity}
+                                                    <span className="text-[#8EB098] tabular-nums">
+                                                      × {item.quantity} ({formatPKR(item.price)})
                                                     </span>
                                                   </div>
-                                                  <div className="font-bold text-[#14271C] tabular-nums">
+                                                  <div className="font-bold text-[#E5BC4A] tabular-nums">
                                                     {formatPKR(item.price * item.quantity)}
                                                   </div>
                                                 </div>
                                               ))}
-                                              <div className="px-3 py-2 bg-[#FAFBF9] flex items-center justify-between text-[11px] text-[#5E7064] tabular-nums">
+                                              <div className="px-3 py-2.5 bg-[#071A0E] flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#8EB098] tabular-nums">
                                                 <span>
                                                   Subtotal: {formatPKR(order.subtotal)} · Discount:{' '}
                                                   {formatPKR(order.discountAmount)} · Delivery:{' '}
                                                   {formatPKR(order.deliveryFee)}
                                                 </span>
-                                                <span className="text-xs font-bold text-[#0B4624]">
-                                                  Total: {formatPKR(order.total)}
+                                                <span className="text-xs font-bold text-[#4ADE80]">
+                                                  Total: {formatPKR(order.total)} ({isPaid ? 'PAID' : 'DUE ON DELIVERY'})
                                                 </span>
                                               </div>
                                             </div>
@@ -2293,30 +3415,29 @@ export function AdminDashboard({
                 </div>
               )}
 
-              {/* ============== 5. CONSULTS & NEWSLETTER TAB ============== */}
+              {/* ============== 5. CONSULTS & SUBSCRIBERS ============== */}
               {tab === 'consults' && (
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-                  {/* Hakeem Consultations */}
-                  <section className="lg:col-span-7 bg-white border border-[#E2E6E2] rounded-xl overflow-hidden">
-                    <div className="px-5 py-4 border-b border-[#E2E6E2] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <section className="lg:col-span-7 bg-[#0A2213] border border-[#1A4228] rounded-2xl overflow-hidden">
+                    <div className="px-5 py-4 border-b border-[#163A23] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                       <div>
-                        <h2 className="text-base font-bold text-[#14271C]">
+                        <h2 className="text-base font-bold text-white">
                           Hakeem Consultations ({filteredConsults.length})
                         </h2>
-                        <p className="text-xs text-[#5E7064]">
+                        <p className="text-xs text-[#8EB098]">
                           Patient inquiries submitted from Remedy Session forms
                         </p>
                       </div>
-                      <div className="inline-flex rounded-lg border border-[#D4DDD5] bg-[#FAFBF9] p-0.5 shrink-0">
+                      <div className="inline-flex rounded-xl border border-[#1F4A2E] bg-[#05140B] p-0.5 shrink-0">
                         {(['all', 'Pending', 'Reviewed'] as const).map((status) => (
                           <button
                             key={status}
                             type="button"
                             onClick={() => setConsultFilter(status)}
-                            className={`px-3 py-1 rounded-md text-[11px] font-semibold cursor-pointer whitespace-nowrap ${
+                            className={`px-3 py-1 rounded-lg text-[11px] font-semibold cursor-pointer whitespace-nowrap ${
                               consultFilter === status
-                                ? 'bg-[#0B4624] text-white'
-                                : 'text-[#54655A] hover:text-[#14271C]'
+                                ? 'bg-[#E5BC4A] text-[#081A0E]'
+                                : 'text-[#8EB098] hover:text-white'
                             }`}
                           >
                             {status === 'all' ? 'All' : status}
@@ -2326,23 +3447,26 @@ export function AdminDashboard({
                     </div>
 
                     {filteredConsults.length === 0 ? (
-                      <div className="p-8 text-center text-xs text-[#647569]">
+                      <div className="p-8 text-center text-xs text-[#8EB098]">
                         No Hakeem consultations in this view.
                       </div>
                     ) : (
-                      <div className="divide-y divide-[#EEF2EE]">
+                      <div className="divide-y divide-[#13331F]">
                         {filteredConsults.map((c) => (
                           <div key={c.id} className="p-5 space-y-2.5">
                             <div className="flex flex-wrap items-start justify-between gap-3">
                               <div>
-                                <div className="text-sm font-bold text-[#14271C]">{c.name}</div>
-                                <div className="text-xs text-[#5E7064] mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1">
-                                  <span className="font-semibold text-[#0B4624]">{c.concern}</span>
+                                <div className="text-sm font-bold text-white">{c.name}</div>
+                                <div className="text-xs text-[#8EB098] mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1">
+                                  <span className="font-semibold text-[#E5BC4A]">{c.concern}</span>
                                   <span>·</span>
-                                  <span className="inline-flex items-center gap-1 tabular-nums">
+                                  <a
+                                    href={`tel:${c.phone}`}
+                                    className="inline-flex items-center gap-1 tabular-nums hover:text-white"
+                                  >
                                     <Phone className="w-3 h-3" />
                                     {c.phone}
-                                  </span>
+                                  </a>
                                   <span>·</span>
                                   <span className="inline-flex items-center gap-1 tabular-nums">
                                     <Clock className="w-3 h-3" />
@@ -2361,15 +3485,15 @@ export function AdminDashboard({
                                 }
                                 className={`px-3 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer whitespace-nowrap shrink-0 ${
                                   c.status === 'Pending'
-                                    ? 'border-[#D97706]/40 bg-[#FEF7E8] text-[#B45309] hover:bg-[#FDECC8]'
-                                    : 'border-[#16A34A]/40 bg-[#ECF7F0] text-[#0B4624] hover:bg-[#DCEFE3]'
+                                    ? 'border-[#785119] bg-[#422B0D] text-[#FCD34D] hover:bg-[#573912]'
+                                    : 'border-[#227645] bg-[#124B29] text-[#5EEAD4] hover:bg-[#175D34]'
                                 }`}
                               >
                                 {c.status === 'Pending' ? 'Mark Reviewed' : 'Reviewed · Reopen'}
                               </button>
                             </div>
                             {c.notes && (
-                              <p className="text-xs text-[#3B4C41] bg-[#FAFBF9] border border-[#E7ECE7] rounded-lg p-3 leading-relaxed">
+                              <p className="text-xs text-[#D1E3D7] bg-[#06160C] border border-[#193F27] rounded-xl p-3 leading-relaxed">
                                 {c.notes}
                               </p>
                             )}
@@ -2379,55 +3503,52 @@ export function AdminDashboard({
                     )}
                   </section>
 
-                  {/* Newsletter Subscribers */}
-                  <section className="lg:col-span-5 bg-white border border-[#E2E6E2] rounded-xl overflow-hidden">
-                    <div className="px-5 py-4 border-b border-[#E2E6E2] flex items-center justify-between gap-3">
+                  <section className="lg:col-span-5 bg-[#0A2213] border border-[#1A4228] rounded-2xl overflow-hidden">
+                    <div className="px-5 py-4 border-b border-[#163A23] flex items-center justify-between gap-3">
                       <div>
-                        <h2 className="text-base font-bold text-[#14271C] inline-flex items-center gap-2">
-                          <Mail className="w-4 h-4 text-[#0B4624]" />
+                        <h2 className="text-base font-bold text-white inline-flex items-center gap-2">
+                          <Mail className="w-4 h-4 text-[#E5BC4A]" />
                           <span>Subscribers ({filteredSubscribers.length})</span>
                         </h2>
-                        <p className="text-xs text-[#5E7064]">Storefront newsletter signups</p>
+                        <p className="text-xs text-[#8EB098]">Newsletter signups</p>
                       </div>
                       <button
                         type="button"
                         disabled={filteredSubscribers.length === 0}
                         onClick={handleExportSubscribersCsv}
-                        className="px-3 py-1.5 rounded-lg border border-[#D4DDD5] bg-white hover:bg-[#F5F7F5] disabled:opacity-50 text-xs font-semibold text-[#14271C] inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+                        className="px-3 py-1.5 rounded-xl border border-[#245636] bg-[#05140B] hover:bg-[#0D2B19] disabled:opacity-50 text-xs font-semibold text-white inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
                       >
-                        <Download className="w-3.5 h-3.5 text-[#0B4624]" />
+                        <Download className="w-3.5 h-3.5 text-[#E5BC4A]" />
                         <span>CSV</span>
                       </button>
                     </div>
 
-                    <div className="p-3 border-b border-[#EEF2EE]">
+                    <div className="p-3 border-b border-[#13331F]">
                       <div className="relative">
-                        <Search className="w-3.5 h-3.5 text-[#6B7A6F] absolute left-3 top-1/2 -translate-y-1/2" />
+                        <Search className="w-3.5 h-3.5 text-[#789F86] absolute left-3 top-1/2 -translate-y-1/2" />
                         <input
                           type="text"
                           value={subscriberSearch}
                           onChange={(e) => setSubscriberSearch(e.target.value)}
                           placeholder="Filter by email..."
-                          className="w-full pl-8 pr-3 py-1.5 text-xs rounded-lg border border-[#D4DDD5] bg-[#FAFBF9] focus:bg-white focus:outline-none focus:border-[#0B4624]"
+                          className="w-full pl-8 pr-3 py-1.5 text-xs rounded-lg border border-[#1F4A2E] bg-[#05140B] text-white placeholder-[#5B7E68] focus:outline-none focus:border-[#E5BC4A]"
                         />
                       </div>
                     </div>
 
                     {filteredSubscribers.length === 0 ? (
-                      <div className="p-8 text-center text-xs text-[#647569]">
+                      <div className="p-8 text-center text-xs text-[#8EB098]">
                         No newsletter subscribers recorded yet.
                       </div>
                     ) : (
-                      <div className="divide-y divide-[#EEF2EE] max-h-[480px] overflow-y-auto">
+                      <div className="divide-y divide-[#13331F] max-h-[480px] overflow-y-auto">
                         {filteredSubscribers.map((sub) => (
                           <div
                             key={sub.email}
                             className="px-5 py-3 flex items-center justify-between gap-2 text-xs"
                           >
-                            <span className="font-semibold text-[#14271C] truncate">
-                              {sub.email}
-                            </span>
-                            <span className="text-[11px] text-[#647569] tabular-nums whitespace-nowrap shrink-0">
+                            <span className="font-semibold text-white truncate">{sub.email}</span>
+                            <span className="text-[11px] text-[#8EB098] tabular-nums whitespace-nowrap shrink-0">
                               {formatShortDate(sub.subscribedAt)}
                             </span>
                           </div>
@@ -2438,14 +3559,14 @@ export function AdminDashboard({
                 </div>
               )}
 
-              {/* ============== 6. HIKMAT BLOG TAB (MASTER-DETAIL) ============== */}
+              {/* ============== 6. HIKMAT BLOG STUDIO ============== */}
               {tab === 'blog' && (
                 <div className="space-y-5">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <div>
-                      <h1 className="text-xl font-bold text-[#14271C]">Hikmat Journal Editor</h1>
-                      <p className="text-xs text-[#5E7064]">
-                        Publish Unani educational guides linked directly to catalog products
+                      <h1 className="text-xl font-bold text-white">Hikmat Journal Studio</h1>
+                      <p className="text-xs text-[#8EB098]">
+                        Write Unani educational guides linked to catalog formulations
                       </p>
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
@@ -2466,35 +3587,34 @@ export function AdminDashboard({
                           setBlogDraft((prev) => [...prev, created]);
                           setActiveArticleId(created.id);
                         }}
-                        className="px-3.5 py-2 rounded-lg border border-[#D4DDD5] bg-white hover:bg-[#F5F7F5] text-xs font-semibold text-[#14271C] inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                        className="px-3.5 py-2 rounded-xl border border-[#245636] bg-[#0A2213] hover:bg-[#11311D] text-xs font-semibold text-white inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
                       >
-                        <Plus className="w-3.5 h-3.5" />
+                        <Plus className="w-3.5 h-3.5 text-[#E5BC4A]" />
                         <span>New Article</span>
                       </button>
                       <button
                         type="button"
                         disabled={saving}
                         onClick={handleSaveBlog}
-                        className="px-4 py-2 rounded-lg bg-[#0B4624] hover:bg-[#125A31] disabled:opacity-60 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                        className="px-4 py-2 rounded-xl bg-gradient-to-r from-[#E8BE54] to-[#C8962D] disabled:opacity-60 text-[#081A0E] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
                       >
-                        <Check className="w-3.5 h-3.5 text-[#E5BC4A]" />
-                        <span>Save Blog Articles</span>
+                        <Check className="w-3.5 h-3.5" />
+                        <span>Publish Articles</span>
                       </button>
                     </div>
                   </div>
 
                   <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-                    {/* Left Article List */}
-                    <div className="lg:col-span-4 bg-white border border-[#E2E6E2] rounded-xl overflow-hidden">
-                      <div className="px-4 py-3 border-b border-[#E2E6E2] text-xs font-bold text-[#14271C]">
+                    <div className="lg:col-span-4 bg-[#0A2213] border border-[#1A4228] rounded-2xl overflow-hidden">
+                      <div className="px-4 py-3 border-b border-[#163A23] text-xs font-bold text-white">
                         Articles ({blogDraft.length})
                       </div>
                       {blogDraft.length === 0 ? (
-                        <div className="p-6 text-center text-xs text-[#647569]">
+                        <div className="p-6 text-center text-xs text-[#8EB098]">
                           No articles yet. Create your first article.
                         </div>
                       ) : (
-                        <div className="divide-y divide-[#EEF2EE]">
+                        <div className="divide-y divide-[#13331F]">
                           {blogDraft.map((article) => {
                             const selected = activeArticle?.id === article.id;
                             return (
@@ -2506,13 +3626,13 @@ export function AdminDashboard({
                                   setConfirmDeleteBlogId(null);
                                 }}
                                 className={`w-full text-left px-4 py-3.5 transition-colors cursor-pointer ${
-                                  selected ? 'bg-[#EFF5F0]' : 'hover:bg-[#FAFBFA]'
+                                  selected ? 'bg-[#133B22]' : 'hover:bg-[#0E2B19]'
                                 }`}
                               >
-                                <div className="text-[11px] font-semibold text-[#0B4624]">
+                                <div className="text-[11px] font-semibold text-[#E5BC4A]">
                                   {article.category} · {article.readTime}
                                 </div>
-                                <div className="text-xs font-bold text-[#14271C] mt-0.5 line-clamp-2">
+                                <div className="text-xs font-bold text-white mt-0.5 line-clamp-2">
                                   {article.title}
                                 </div>
                               </button>
@@ -2522,16 +3642,15 @@ export function AdminDashboard({
                       )}
                     </div>
 
-                    {/* Right Article Editor */}
-                    <div className="lg:col-span-8 bg-white border border-[#E2E6E2] rounded-xl p-5 sm:p-6">
+                    <div className="lg:col-span-8 bg-[#0A2213] border border-[#1A4228] rounded-2xl p-5 sm:p-6">
                       {!activeArticle ? (
-                        <div className="p-8 text-center text-xs text-[#647569]">
-                          Select an article from the left list or create a new one.
+                        <div className="p-8 text-center text-xs text-[#8EB098]">
+                          Select an article from the list or create a new one.
                         </div>
                       ) : (
                         <div className="space-y-4">
-                          <div className="flex items-center justify-between gap-3 pb-3 border-b border-[#EEF2EE]">
-                            <span className="text-xs font-bold uppercase tracking-wider text-[#5E7064]">
+                          <div className="flex items-center justify-between gap-3 pb-3 border-b border-[#163A23]">
+                            <span className="text-xs font-bold uppercase tracking-wider text-[#E5BC4A]">
                               Editing Article
                             </span>
                             {confirmDeleteBlogId === activeArticle.id ? (
@@ -2546,14 +3665,14 @@ export function AdminDashboard({
                                     setActiveArticleId(remaining[0]?.id || null);
                                     setConfirmDeleteBlogId(null);
                                   }}
-                                  className="px-2.5 py-1 rounded-md bg-[#B92B1D] text-white text-xs font-bold cursor-pointer"
+                                  className="px-2.5 py-1 rounded-lg bg-[#DC2626] text-white text-xs font-bold cursor-pointer"
                                 >
                                   Confirm Delete
                                 </button>
                                 <button
                                   type="button"
                                   onClick={() => setConfirmDeleteBlogId(null)}
-                                  className="px-2.5 py-1 rounded-md border border-[#D4DDD5] text-xs font-semibold text-[#54655A] cursor-pointer"
+                                  className="px-2.5 py-1 rounded-lg border border-[#245636] text-xs font-semibold text-[#A2C1AC] cursor-pointer"
                                 >
                                   Cancel
                                 </button>
@@ -2562,7 +3681,7 @@ export function AdminDashboard({
                               <button
                                 type="button"
                                 onClick={() => setConfirmDeleteBlogId(activeArticle.id)}
-                                className="inline-flex items-center gap-1 text-xs font-semibold text-[#B92B1D] hover:underline cursor-pointer"
+                                className="inline-flex items-center gap-1 text-xs font-semibold text-[#FCA5A5] hover:underline cursor-pointer"
                               >
                                 <Trash2 className="w-3.5 h-3.5" />
                                 <span>Delete Article</span>
@@ -2571,7 +3690,7 @@ export function AdminDashboard({
                           </div>
 
                           <div>
-                            <label className="block text-xs font-bold text-[#14271C] mb-1">
+                            <label className="block text-xs font-semibold text-[#CBE0D1] mb-1">
                               Article Title
                             </label>
                             <input
@@ -2585,13 +3704,13 @@ export function AdminDashboard({
                                   )
                                 )
                               }
-                              className="w-full px-3 py-2 text-sm font-semibold rounded-lg border border-[#CFD8D0] focus:outline-none focus:border-[#0B4624]"
+                              className="w-full px-3 py-2 text-sm font-semibold rounded-xl bg-[#05140B] border border-[#1F4A2E] text-white focus:outline-none focus:border-[#E5BC4A]"
                             />
                           </div>
 
                           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                             <div>
-                              <label className="block text-xs font-bold text-[#14271C] mb-1">
+                              <label className="block text-xs font-semibold text-[#CBE0D1] mb-1">
                                 Category
                               </label>
                               <input
@@ -2605,11 +3724,11 @@ export function AdminDashboard({
                                     )
                                   )
                                 }
-                                className="w-full px-3 py-2 text-xs rounded-lg border border-[#CFD8D0] focus:outline-none focus:border-[#0B4624]"
+                                className="w-full px-3 py-2 text-xs rounded-xl bg-[#05140B] border border-[#1F4A2E] text-white focus:outline-none focus:border-[#E5BC4A]"
                               />
                             </div>
                             <div>
-                              <label className="block text-xs font-bold text-[#14271C] mb-1">
+                              <label className="block text-xs font-semibold text-[#CBE0D1] mb-1">
                                 Read Time
                               </label>
                               <input
@@ -2623,11 +3742,11 @@ export function AdminDashboard({
                                     )
                                   )
                                 }
-                                className="w-full px-3 py-2 text-xs rounded-lg border border-[#CFD8D0] focus:outline-none focus:border-[#0B4624]"
+                                className="w-full px-3 py-2 text-xs rounded-xl bg-[#05140B] border border-[#1F4A2E] text-white focus:outline-none focus:border-[#E5BC4A]"
                               />
                             </div>
                             <div>
-                              <label className="block text-xs font-bold text-[#14271C] mb-1">
+                              <label className="block text-xs font-semibold text-[#CBE0D1] mb-1">
                                 Recommended Product
                               </label>
                               <select
@@ -2641,7 +3760,7 @@ export function AdminDashboard({
                                     )
                                   )
                                 }
-                                className="w-full px-3 py-2 text-xs rounded-lg border border-[#CFD8D0] bg-white focus:outline-none focus:border-[#0B4624]"
+                                className="w-full px-3 py-2 text-xs rounded-xl bg-[#05140B] border border-[#1F4A2E] text-white focus:outline-none focus:border-[#E5BC4A]"
                               >
                                 {storefront.products.map((p) => (
                                   <option key={p.id} value={p.id}>
@@ -2653,7 +3772,7 @@ export function AdminDashboard({
                           </div>
 
                           <div>
-                            <label className="block text-xs font-bold text-[#14271C] mb-1">
+                            <label className="block text-xs font-semibold text-[#CBE0D1] mb-1">
                               Article Paragraphs (separate paragraphs with a blank line)
                             </label>
                             <textarea
@@ -2671,7 +3790,7 @@ export function AdminDashboard({
                                   )
                                 )
                               }
-                              className="w-full px-3 py-2 text-xs leading-relaxed rounded-lg border border-[#CFD8D0] focus:outline-none focus:border-[#0B4624]"
+                              className="w-full px-3 py-2.5 text-xs leading-relaxed rounded-xl bg-[#05140B] border border-[#1F4A2E] text-white focus:outline-none focus:border-[#E5BC4A]"
                             />
                           </div>
                         </div>
@@ -2681,26 +3800,25 @@ export function AdminDashboard({
                 </div>
               )}
 
-              {/* ============== 7. SETTINGS & SECURITY TAB ============== */}
+              {/* ============== 7. SETTINGS & SECURITY ============== */}
               {tab === 'settings' && settingsDraft && (
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-                  {/* Storefront & Privacy Settings */}
                   <form
                     onSubmit={handleSaveSettings}
-                    className="lg:col-span-7 bg-white border border-[#E2E6E2] rounded-xl p-5 sm:p-6 space-y-5"
+                    className="lg:col-span-7 bg-[#0A2213] border border-[#1A4228] rounded-2xl p-5 sm:p-6 space-y-5"
                   >
                     <div>
-                      <h2 className="text-base font-bold text-[#14271C]">
-                        Storefront & Delivery Settings
+                      <h2 className="text-base font-bold text-white">
+                        Storefront &amp; Delivery Rules
                       </h2>
-                      <p className="text-xs text-[#5E7064]">
-                        Configure brand identity, shipping thresholds, and entry gate behavior
+                      <p className="text-xs text-[#8EB098]">
+                        Update brand identity, courier fees, and refresh gate controls
                       </p>
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                       <div>
-                        <label className="block text-xs font-bold text-[#14271C] mb-1">
+                        <label className="block text-xs font-semibold text-[#CBE0D1] mb-1">
                           Brand Name
                         </label>
                         <input
@@ -2708,11 +3826,11 @@ export function AdminDashboard({
                           onChange={(e) =>
                             setSettingsDraft({ ...settingsDraft, brandName: e.target.value })
                           }
-                          className="w-full px-3 py-2 text-xs rounded-lg border border-[#CFD8D0] focus:outline-none focus:border-[#0B4624]"
+                          className="w-full px-3 py-2 text-xs rounded-xl bg-[#05140B] border border-[#1F4A2E] text-white focus:outline-none focus:border-[#E5BC4A]"
                         />
                       </div>
                       <div>
-                        <label className="block text-xs font-bold text-[#14271C] mb-1">
+                        <label className="block text-xs font-semibold text-[#CBE0D1] mb-1">
                           WhatsApp Support Number
                         </label>
                         <input
@@ -2723,13 +3841,13 @@ export function AdminDashboard({
                               whatsappPhone: e.target.value,
                             })
                           }
-                          className="w-full px-3 py-2 text-xs rounded-lg border border-[#CFD8D0] tabular-nums focus:outline-none focus:border-[#0B4624]"
+                          className="w-full px-3 py-2 text-xs rounded-xl bg-[#05140B] border border-[#1F4A2E] text-white tabular-nums focus:outline-none focus:border-[#E5BC4A]"
                         />
                       </div>
                     </div>
 
                     <div>
-                      <label className="block text-xs font-bold text-[#14271C] mb-1">
+                      <label className="block text-xs font-semibold text-[#CBE0D1] mb-1">
                         Top Announcement Strip
                       </label>
                       <input
@@ -2740,13 +3858,13 @@ export function AdminDashboard({
                             announcementText: e.target.value,
                           })
                         }
-                        className="w-full px-3 py-2 text-xs rounded-lg border border-[#CFD8D0] focus:outline-none focus:border-[#0B4624]"
+                        className="w-full px-3 py-2 text-xs rounded-xl bg-[#05140B] border border-[#1F4A2E] text-white focus:outline-none focus:border-[#E5BC4A]"
                       />
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                       <div>
-                        <label className="block text-xs font-bold text-[#14271C] mb-1">
+                        <label className="block text-xs font-semibold text-[#CBE0D1] mb-1">
                           Free Delivery Over (PKR)
                         </label>
                         <input
@@ -2759,11 +3877,11 @@ export function AdminDashboard({
                               freeDeliveryThreshold: Number(e.target.value) || 0,
                             })
                           }
-                          className="w-full px-3 py-2 text-xs rounded-lg border border-[#CFD8D0] tabular-nums focus:outline-none focus:border-[#0B4624]"
+                          className="w-full px-3 py-2 text-xs rounded-xl bg-[#05140B] border border-[#1F4A2E] text-white tabular-nums focus:outline-none focus:border-[#E5BC4A]"
                         />
                       </div>
                       <div>
-                        <label className="block text-xs font-bold text-[#14271C] mb-1">
+                        <label className="block text-xs font-semibold text-[#CBE0D1] mb-1">
                           Standard Delivery (PKR)
                         </label>
                         <input
@@ -2776,11 +3894,11 @@ export function AdminDashboard({
                               standardDeliveryFee: Number(e.target.value) || 0,
                             })
                           }
-                          className="w-full px-3 py-2 text-xs rounded-lg border border-[#CFD8D0] tabular-nums focus:outline-none focus:border-[#0B4624]"
+                          className="w-full px-3 py-2 text-xs rounded-xl bg-[#05140B] border border-[#1F4A2E] text-white tabular-nums focus:outline-none focus:border-[#E5BC4A]"
                         />
                       </div>
                       <div>
-                        <label className="block text-xs font-bold text-[#14271C] mb-1">
+                        <label className="block text-xs font-semibold text-[#CBE0D1] mb-1">
                           Express Delivery (PKR)
                         </label>
                         <input
@@ -2793,23 +3911,23 @@ export function AdminDashboard({
                               expressDeliveryFee: Number(e.target.value) || 0,
                             })
                           }
-                          className="w-full px-3 py-2 text-xs rounded-lg border border-[#CFD8D0] tabular-nums focus:outline-none focus:border-[#0B4624]"
+                          className="w-full px-3 py-2 text-xs rounded-xl bg-[#05140B] border border-[#1F4A2E] text-white tabular-nums focus:outline-none focus:border-[#E5BC4A]"
                         />
                       </div>
                     </div>
 
-                    <div className="pt-4 border-t border-[#EEF2EE] space-y-3">
-                      <div className="text-xs font-bold text-[#14271C]">
-                        Portal Visibility & Gate Controls
+                    <div className="pt-4 border-t border-[#163A23] space-y-3">
+                      <div className="text-xs font-bold text-[#E5BC4A]">
+                        Vault Access &amp; Privacy Controls
                       </div>
 
-                      <div className="flex items-start justify-between gap-4 p-3.5 rounded-lg border border-[#E2E6E2] bg-[#FAFBF9]">
+                      <div className="flex items-start justify-between gap-4 p-3.5 rounded-xl border border-[#193F27] bg-[#06160C]">
                         <div>
-                          <div className="text-xs font-bold text-[#14271C]">
-                            Show Admin Entry Gate Before Website Opens
+                          <div className="text-xs font-bold text-white">
+                            Require Passcode Gate on Every Refresh
                           </div>
-                          <p className="text-[11px] text-[#5E7064] mt-0.5">
-                            Shows the Admin Verification portal before entering the public storefront.
+                          <p className="text-[11px] text-[#8EB098] mt-0.5">
+                            Displays the Admin Login Gate before entering the website on every reload.
                           </p>
                         </div>
                         <button
@@ -2823,24 +3941,24 @@ export function AdminDashboard({
                             })
                           }
                           className={`relative inline-flex h-6 w-11 shrink-0 rounded-full border-2 border-transparent transition-colors cursor-pointer ${
-                            settingsDraft.gateEnabled ? 'bg-[#0B4624]' : 'bg-[#C7D0C8]'
+                            settingsDraft.gateEnabled ? 'bg-[#E5BC4A]' : 'bg-[#1D442B]'
                           }`}
                         >
                           <span
-                            className={`inline-block h-5 w-5 rounded-full bg-white transition-transform ${
+                            className={`inline-block h-5 w-5 rounded-full bg-[#071A0E] transition-transform ${
                               settingsDraft.gateEnabled ? 'translate-x-5' : 'translate-x-0'
                             }`}
                           />
                         </button>
                       </div>
 
-                      <div className="flex items-start justify-between gap-4 p-3.5 rounded-lg border border-[#E2E6E2] bg-[#FAFBF9]">
+                      <div className="flex items-start justify-between gap-4 p-3.5 rounded-xl border border-[#193F27] bg-[#06160C]">
                         <div>
-                          <div className="text-xs font-bold text-[#14271C]">
+                          <div className="text-xs font-bold text-white">
                             Strict Private Storefront Mode
                           </div>
-                          <p className="text-[11px] text-[#5E7064] mt-0.5">
-                            Locks the entire storefront behind admin login and hides the customer bypass link.
+                          <p className="text-[11px] text-[#8EB098] mt-0.5">
+                            Hides the public storefront completely until an administrator logs in.
                           </p>
                         </div>
                         <button
@@ -2854,13 +3972,11 @@ export function AdminDashboard({
                             })
                           }
                           className={`relative inline-flex h-6 w-11 shrink-0 rounded-full border-2 border-transparent transition-colors cursor-pointer ${
-                            settingsDraft.strictPrivateStorefront
-                              ? 'bg-[#0B4624]'
-                              : 'bg-[#C7D0C8]'
+                            settingsDraft.strictPrivateStorefront ? 'bg-[#E5BC4A]' : 'bg-[#1D442B]'
                           }`}
                         >
                           <span
-                            className={`inline-block h-5 w-5 rounded-full bg-white transition-transform ${
+                            className={`inline-block h-5 w-5 rounded-full bg-[#071A0E] transition-transform ${
                               settingsDraft.strictPrivateStorefront
                                 ? 'translate-x-5'
                                 : 'translate-x-0'
@@ -2873,73 +3989,72 @@ export function AdminDashboard({
                     <button
                       type="submit"
                       disabled={saving}
-                      className="px-5 py-2.5 rounded-lg bg-[#0B4624] hover:bg-[#125A31] disabled:opacity-60 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                      className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-[#E8BE54] to-[#C8962D] disabled:opacity-60 text-[#081A0E] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
                     >
-                      <Check className="w-3.5 h-3.5 text-[#E5BC4A]" />
+                      <Check className="w-3.5 h-3.5" />
                       <span>Save Store Settings</span>
                     </button>
                   </form>
 
-                  {/* Admin Password Security */}
-                  <div className="lg:col-span-5 bg-white border border-[#E2E6E2] rounded-xl p-5 sm:p-6 space-y-4">
+                  <div className="lg:col-span-5 bg-[#0A2213] border border-[#1A4228] rounded-2xl p-5 sm:p-6 space-y-4">
                     <div className="flex items-center justify-between gap-2">
                       <div>
-                        <h2 className="text-base font-bold text-[#14271C]">Admin Security</h2>
-                        <p className="text-xs text-[#5E7064]">
-                          Update your backend master password
+                        <h2 className="text-base font-bold text-white">Admin Profile &amp; Security</h2>
+                        <p className="text-xs text-[#8EB098]">
+                          Master passcode &amp; session control
                         </p>
                       </div>
-                      <ShieldCheck className="w-5 h-5 text-[#0B4624]" />
+                      <ShieldCheck className="w-5 h-5 text-[#E5BC4A]" />
                     </div>
 
                     {usingEnvPasscode ? (
-                      <div className="p-4 rounded-lg bg-[#FEF7E8] border border-[#F0D58C] text-xs text-[#73510A] leading-relaxed">
-                        Password is currently controlled by the server{' '}
+                      <div className="p-4 rounded-xl bg-[#2B220B] border border-[#5B4716] text-xs text-[#F5D67B] leading-relaxed">
+                        Passcode is managed via the server{' '}
                         <code className="font-mono font-bold">ADMIN_PASSCODE</code> environment
-                        variable. Remove or update it in server secrets to change credentials.
+                        secret. Update it in your environment settings to change credentials.
                       </div>
                     ) : (
                       <form onSubmit={handleChangePassword} className="space-y-3.5">
                         <div>
-                          <label className="block text-xs font-bold text-[#14271C] mb-1">
-                            Current Password
+                          <label className="block text-xs font-semibold text-[#CBE0D1] mb-1">
+                            Current Passcode
                           </label>
                           <input
                             required
                             type={showSecurityPasswords ? 'text' : 'password'}
                             value={currentPassword}
                             onChange={(e) => setCurrentPassword(e.target.value)}
-                            className="w-full px-3 py-2 text-xs rounded-lg border border-[#CFD8D0] focus:outline-none focus:border-[#0B4624]"
+                            className="w-full px-3 py-2 text-xs rounded-xl bg-[#05140B] border border-[#1F4A2E] text-white focus:outline-none focus:border-[#E5BC4A]"
                           />
                         </div>
                         <div>
-                          <label className="block text-xs font-bold text-[#14271C] mb-1">
-                            New Password
+                          <label className="block text-xs font-semibold text-[#CBE0D1] mb-1">
+                            New Passcode
                           </label>
                           <input
                             required
                             type={showSecurityPasswords ? 'text' : 'password'}
                             value={newPassword}
                             onChange={(e) => setNewPassword(e.target.value)}
-                            className="w-full px-3 py-2 text-xs rounded-lg border border-[#CFD8D0] focus:outline-none focus:border-[#0B4624]"
+                            className="w-full px-3 py-2 text-xs rounded-xl bg-[#05140B] border border-[#1F4A2E] text-white focus:outline-none focus:border-[#E5BC4A]"
                           />
                         </div>
                         <div>
-                          <label className="block text-xs font-bold text-[#14271C] mb-1">
-                            Confirm New Password
+                          <label className="block text-xs font-semibold text-[#CBE0D1] mb-1">
+                            Confirm New Passcode
                           </label>
                           <input
                             required
                             type={showSecurityPasswords ? 'text' : 'password'}
                             value={confirmNewPassword}
                             onChange={(e) => setConfirmNewPassword(e.target.value)}
-                            className="w-full px-3 py-2 text-xs rounded-lg border border-[#CFD8D0] focus:outline-none focus:border-[#0B4624]"
+                            className="w-full px-3 py-2 text-xs rounded-xl bg-[#05140B] border border-[#1F4A2E] text-white focus:outline-none focus:border-[#E5BC4A]"
                           />
                         </div>
                         <button
                           type="button"
                           onClick={() => setShowSecurityPasswords((s) => !s)}
-                          className="text-[11px] font-semibold text-[#0B4624] hover:underline inline-flex items-center gap-1 cursor-pointer"
+                          className="text-[11px] font-semibold text-[#E5BC4A] hover:underline inline-flex items-center gap-1 cursor-pointer"
                         >
                           {showSecurityPasswords ? (
                             <EyeOff className="w-3.5 h-3.5" />
@@ -2947,28 +4062,28 @@ export function AdminDashboard({
                             <Eye className="w-3.5 h-3.5" />
                           )}
                           <span>
-                            {showSecurityPasswords ? 'Hide passwords' : 'Show passwords'}
+                            {showSecurityPasswords ? 'Hide passcodes' : 'Show passcodes'}
                           </span>
                         </button>
                         <button
                           type="submit"
                           disabled={saving}
-                          className="w-full py-2.5 rounded-lg bg-[#0B4624] hover:bg-[#125A31] disabled:opacity-60 text-white text-xs font-bold inline-flex items-center justify-center gap-2 cursor-pointer"
+                          className="w-full py-2.5 rounded-xl bg-gradient-to-r from-[#E8BE54] to-[#C8962D] disabled:opacity-60 text-[#081A0E] text-xs font-bold inline-flex items-center justify-center gap-2 cursor-pointer"
                         >
-                          <Lock className="w-3.5 h-3.5 text-[#E5BC4A]" />
-                          <span>Update Admin Password</span>
+                          <Lock className="w-3.5 h-3.5" />
+                          <span>Update Master Passcode</span>
                         </button>
                       </form>
                     )}
 
-                    <div className="pt-4 border-t border-[#EEF2EE]">
+                    <div className="pt-4 border-t border-[#163A23]">
                       <button
                         type="button"
                         onClick={onLogout}
-                        className="w-full py-2.5 rounded-lg border border-[#F2C6BE] bg-[#FDF0EE] hover:bg-[#F9DFDB] text-[#B92B1D] text-xs font-bold inline-flex items-center justify-center gap-2 cursor-pointer"
+                        className="w-full py-2.5 rounded-xl border border-[#612727] bg-[#2B1212] hover:bg-[#3F1919] text-[#FCA5A5] text-xs font-bold inline-flex items-center justify-center gap-2 cursor-pointer"
                       >
                         <LogOut className="w-3.5 h-3.5" />
-                        <span>Sign Out & Lock Backend</span>
+                        <span>Lock Admin Session</span>
                       </button>
                     </div>
                   </div>
@@ -2979,23 +4094,23 @@ export function AdminDashboard({
         </main>
       </div>
 
-      {/* Product Create / Edit Modal with Live Visual Preview */}
+      {/* Right Slide-Over Drawer for Product Create / Edit */}
       {editingProduct && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-[2px] flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white rounded-2xl border border-[#D4DDD5] max-w-2xl w-full overflow-hidden shadow-2xl my-6">
-            <div className="px-6 py-4 bg-[#0B4624] text-white flex items-center justify-between gap-3">
+        <div className="fixed inset-0 z-50 flex justify-end bg-black/65 backdrop-blur-[2px]">
+          <div className="w-full max-w-xl bg-[#071A0E] border-l border-[#1C472C] h-full flex flex-col shadow-2xl">
+            <div className="px-6 py-4 bg-[#0B2415] border-b border-[#1A4228] flex items-center justify-between gap-3 shrink-0">
               <div>
-                <h3 className="text-base font-bold">
-                  {isNewProduct ? 'Add New Herbal Remedy' : `Edit ${editingProduct.name}`}
+                <div className="text-[10px] font-bold uppercase tracking-[0.18em] text-[#E5BC4A]">
+                  {isNewProduct ? 'New Catalog Entry' : 'Edit Formulation'}
+                </div>
+                <h3 className="text-base font-bold text-white truncate">
+                  {isNewProduct ? 'Add Herbal Remedy' : editingProduct.name}
                 </h3>
-                <p className="text-[11px] text-[#C8DDD0]">
-                  Changes sync immediately to the live storefront catalog
-                </p>
               </div>
               <button
                 type="button"
                 onClick={() => setEditingProduct(null)}
-                className="p-1.5 rounded-full hover:bg-white/15 cursor-pointer"
+                className="p-2 rounded-lg border border-[#245636] text-[#A2C1AC] hover:text-white hover:bg-[#11311D] cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -3003,11 +4118,11 @@ export function AdminDashboard({
 
             <form
               onSubmit={handleSaveProduct}
-              className="p-6 space-y-4 max-h-[82vh] overflow-y-auto"
+              className="flex-1 overflow-y-auto p-6 space-y-4"
             >
-              {/* Live Product Preview Strip */}
-              <div className="p-3.5 rounded-xl bg-[#FAFBF9] border border-[#E2E6E2] flex items-center gap-4">
-                <div className="w-16 h-16 rounded-lg bg-white border border-[#E2E6E2] flex items-center justify-center shrink-0 overflow-hidden p-1">
+              {/* Live Preview Card */}
+              <div className="p-4 rounded-xl bg-[#05140B] border border-[#1B4229] flex items-center gap-4">
+                <div className="w-16 h-16 rounded-lg bg-[#FAF8F4] border border-[#245636] flex items-center justify-center shrink-0 overflow-hidden p-1">
                   {editingProduct.customImage ? (
                     <img
                       src={editingProduct.customImage}
@@ -3022,15 +4137,17 @@ export function AdminDashboard({
                   )}
                 </div>
                 <div className="min-w-0 flex-1">
-                  <div className="text-[11px] font-semibold text-[#5E7064]">Live Card Preview</div>
-                  <div className="text-sm font-bold text-[#14271C] truncate">
+                  <div className="text-[11px] font-semibold text-[#8EB098]">
+                    Live Storefront Preview
+                  </div>
+                  <div className="text-sm font-bold text-white truncate">
                     {editingProduct.name || 'Untitled Herbal Remedy'}
                   </div>
-                  <div className="text-xs text-[#0B4624] font-bold tabular-nums mt-0.5">
+                  <div className="text-xs text-[#E5BC4A] font-bold tabular-nums mt-0.5">
                     {formatPKR(Number(editingProduct.price) || 0)}
                     {editingProduct.originalPrice &&
                     Number(editingProduct.originalPrice) > Number(editingProduct.price) ? (
-                      <span className="ml-2 font-normal text-[#647569]">
+                      <span className="ml-2 font-normal text-[#98B9A3]">
                         <span className="line-through">
                           {formatPKR(Number(editingProduct.originalPrice))}
                         </span>{' '}
@@ -3050,7 +4167,7 @@ export function AdminDashboard({
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <div>
-                  <label className="block text-xs font-bold text-[#14271C] mb-1">
+                  <label className="block text-xs font-semibold text-[#CBE0D1] mb-1">
                     Product Name *
                   </label>
                   <input
@@ -3059,11 +4176,11 @@ export function AdminDashboard({
                     onChange={(e) =>
                       setEditingProduct({ ...editingProduct, name: e.target.value })
                     }
-                    className="w-full px-3 py-2 text-xs rounded-lg border border-[#CFD8D0] focus:outline-none focus:border-[#0B4624]"
+                    className="w-full px-3 py-2 text-xs rounded-xl bg-[#05140B] border border-[#1F4A2E] text-white focus:outline-none focus:border-[#E5BC4A]"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-[#14271C] mb-1">
+                  <label className="block text-xs font-semibold text-[#CBE0D1] mb-1">
                     Subtitle / Key Benefit *
                   </label>
                   <input
@@ -3072,14 +4189,16 @@ export function AdminDashboard({
                     onChange={(e) =>
                       setEditingProduct({ ...editingProduct, subtitle: e.target.value })
                     }
-                    className="w-full px-3 py-2 text-xs rounded-lg border border-[#CFD8D0] focus:outline-none focus:border-[#0B4624]"
+                    className="w-full px-3 py-2 text-xs rounded-xl bg-[#05140B] border border-[#1F4A2E] text-white focus:outline-none focus:border-[#E5BC4A]"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
                 <div>
-                  <label className="block text-xs font-bold text-[#14271C] mb-1">Category</label>
+                  <label className="block text-xs font-semibold text-[#CBE0D1] mb-1">
+                    Category
+                  </label>
                   <select
                     value={editingProduct.category || 'piles-gut'}
                     onChange={(e) =>
@@ -3088,7 +4207,7 @@ export function AdminDashboard({
                         category: e.target.value as Exclude<CategoryId, 'all'>,
                       })
                     }
-                    className="w-full px-3 py-2 text-xs rounded-lg border border-[#CFD8D0] bg-white focus:outline-none focus:border-[#0B4624]"
+                    className="w-full px-3 py-2 text-xs rounded-xl bg-[#05140B] border border-[#1F4A2E] text-white focus:outline-none focus:border-[#E5BC4A]"
                   >
                     {CATEGORY_OPTIONS.map((c) => (
                       <option key={c.value} value={c.value}>
@@ -3098,7 +4217,7 @@ export function AdminDashboard({
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-[#14271C] mb-1">
+                  <label className="block text-xs font-semibold text-[#CBE0D1] mb-1">
                     Store Section
                   </label>
                   <select
@@ -3109,7 +4228,7 @@ export function AdminDashboard({
                         section: e.target.value as Product['section'],
                       })
                     }
-                    className="w-full px-3 py-2 text-xs rounded-lg border border-[#CFD8D0] bg-white focus:outline-none focus:border-[#0B4624]"
+                    className="w-full px-3 py-2 text-xs rounded-xl bg-[#05140B] border border-[#1F4A2E] text-white focus:outline-none focus:border-[#E5BC4A]"
                   >
                     <option value="bestseller">Bestsellers</option>
                     <option value="bundle">Bundle Deal</option>
@@ -3118,7 +4237,7 @@ export function AdminDashboard({
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-[#14271C] mb-1">
+                  <label className="block text-xs font-semibold text-[#CBE0D1] mb-1">
                     Pack Size *
                   </label>
                   <input
@@ -3127,14 +4246,14 @@ export function AdminDashboard({
                     onChange={(e) =>
                       setEditingProduct({ ...editingProduct, packSize: e.target.value })
                     }
-                    className="w-full px-3 py-2 text-xs rounded-lg border border-[#CFD8D0] focus:outline-none focus:border-[#0B4624]"
+                    className="w-full px-3 py-2 text-xs rounded-xl bg-[#05140B] border border-[#1F4A2E] text-white focus:outline-none focus:border-[#E5BC4A]"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
                 <div>
-                  <label className="block text-xs font-bold text-[#14271C] mb-1">
+                  <label className="block text-xs font-semibold text-[#CBE0D1] mb-1">
                     Selling Price (PKR) *
                   </label>
                   <input
@@ -3148,11 +4267,11 @@ export function AdminDashboard({
                         price: Number(e.target.value) || 0,
                       })
                     }
-                    className="w-full px-3 py-2 text-xs rounded-lg border border-[#CFD8D0] tabular-nums focus:outline-none focus:border-[#0B4624]"
+                    className="w-full px-3 py-2 text-xs rounded-xl bg-[#05140B] border border-[#1F4A2E] text-white tabular-nums focus:outline-none focus:border-[#E5BC4A]"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-[#14271C] mb-1">
+                  <label className="block text-xs font-semibold text-[#CBE0D1] mb-1">
                     Original Price (PKR)
                   </label>
                   <input
@@ -3165,12 +4284,12 @@ export function AdminDashboard({
                         originalPrice: e.target.value ? Number(e.target.value) : undefined,
                       })
                     }
-                    className="w-full px-3 py-2 text-xs rounded-lg border border-[#CFD8D0] tabular-nums focus:outline-none focus:border-[#0B4624]"
+                    className="w-full px-3 py-2 text-xs rounded-xl bg-[#05140B] border border-[#1F4A2E] text-white tabular-nums focus:outline-none focus:border-[#E5BC4A]"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-[#14271C] mb-1">
-                    Highlight Tag (Optional)
+                  <label className="block text-xs font-semibold text-[#CBE0D1] mb-1">
+                    Highlight Tag
                   </label>
                   <input
                     value={editingProduct.badge || ''}
@@ -3178,15 +4297,15 @@ export function AdminDashboard({
                       setEditingProduct({ ...editingProduct, badge: e.target.value })
                     }
                     placeholder="e.g. Best Seller"
-                    className="w-full px-3 py-2 text-xs rounded-lg border border-[#CFD8D0] focus:outline-none focus:border-[#0B4624]"
+                    className="w-full px-3 py-2 text-xs rounded-xl bg-[#05140B] border border-[#1F4A2E] text-white focus:outline-none focus:border-[#E5BC4A]"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <div>
-                  <label className="block text-xs font-bold text-[#14271C] mb-1">
-                    Product Visual Preset
+                  <label className="block text-xs font-semibold text-[#CBE0D1] mb-1">
+                    Visual Preset
                   </label>
                   <select
                     value={editingProduct.visual || 'qurs'}
@@ -3196,7 +4315,7 @@ export function AdminDashboard({
                         visual: e.target.value as VisualStyle,
                       })
                     }
-                    className="w-full px-3 py-2 text-xs rounded-lg border border-[#CFD8D0] bg-white focus:outline-none focus:border-[#0B4624]"
+                    className="w-full px-3 py-2 text-xs rounded-xl bg-[#05140B] border border-[#1F4A2E] text-white focus:outline-none focus:border-[#E5BC4A]"
                   >
                     {VISUAL_OPTIONS.map((v) => (
                       <option key={v.value} value={v.value}>
@@ -3206,7 +4325,7 @@ export function AdminDashboard({
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-[#14271C] mb-1">
+                  <label className="block text-xs font-semibold text-[#CBE0D1] mb-1">
                     Custom Image URL (Optional)
                   </label>
                   <input
@@ -3218,28 +4337,28 @@ export function AdminDashboard({
                       })
                     }
                     placeholder="https://... or /assets/..."
-                    className="w-full px-3 py-2 text-xs rounded-lg border border-[#CFD8D0] focus:outline-none focus:border-[#0B4624]"
+                    className="w-full px-3 py-2 text-xs rounded-xl bg-[#05140B] border border-[#1F4A2E] text-white focus:outline-none focus:border-[#E5BC4A]"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-[#14271C] mb-1">
+                <label className="block text-xs font-semibold text-[#CBE0D1] mb-1">
                   Benefits Description
                 </label>
                 <textarea
-                  rows={2}
+                  rows={3}
                   value={editingProduct.benefits || ''}
                   onChange={(e) =>
                     setEditingProduct({ ...editingProduct, benefits: e.target.value })
                   }
-                  className="w-full px-3 py-2 text-xs rounded-lg border border-[#CFD8D0] focus:outline-none focus:border-[#0B4624]"
+                  className="w-full px-3 py-2 text-xs rounded-xl bg-[#05140B] border border-[#1F4A2E] text-white focus:outline-none focus:border-[#E5BC4A]"
                 />
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <div>
-                  <label className="block text-xs font-bold text-[#14271C] mb-1">
+                  <label className="block text-xs font-semibold text-[#CBE0D1] mb-1">
                     Key Ingredients (comma separated)
                   </label>
                   <input
@@ -3253,11 +4372,11 @@ export function AdminDashboard({
                           .filter(Boolean),
                       })
                     }
-                    className="w-full px-3 py-2 text-xs rounded-lg border border-[#CFD8D0] focus:outline-none focus:border-[#0B4624]"
+                    className="w-full px-3 py-2 text-xs rounded-xl bg-[#05140B] border border-[#1F4A2E] text-white focus:outline-none focus:border-[#E5BC4A]"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-[#14271C] mb-1">
+                  <label className="block text-xs font-semibold text-[#CBE0D1] mb-1">
                     Recommended Dosage
                   </label>
                   <input
@@ -3265,30 +4384,30 @@ export function AdminDashboard({
                     onChange={(e) =>
                       setEditingProduct({ ...editingProduct, dosage: e.target.value })
                     }
-                    className="w-full px-3 py-2 text-xs rounded-lg border border-[#CFD8D0] focus:outline-none focus:border-[#0B4624]"
+                    className="w-full px-3 py-2 text-xs rounded-xl bg-[#05140B] border border-[#1F4A2E] text-white focus:outline-none focus:border-[#E5BC4A]"
                   />
                 </div>
               </div>
 
-              <div className="pt-3 border-t border-[#EEF2EE] flex justify-end gap-2.5">
+              <div className="pt-4 border-t border-[#163A23] flex justify-end gap-2.5">
                 <button
                   type="button"
                   onClick={() => setEditingProduct(null)}
-                  className="px-4 py-2 rounded-lg border border-[#CFD8D0] text-xs font-semibold text-[#47574C] hover:bg-[#F5F7F5] cursor-pointer"
+                  className="px-4 py-2.5 rounded-xl border border-[#245636] text-xs font-semibold text-[#A2C1AC] hover:text-white cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={saving}
-                  className="px-5 py-2 rounded-lg bg-[#0B4624] hover:bg-[#125A31] disabled:opacity-60 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                  className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-[#E8BE54] to-[#C8962D] disabled:opacity-60 text-[#081A0E] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
                 >
-                  <Check className="w-3.5 h-3.5 text-[#E5BC4A]" />
+                  <Check className="w-3.5 h-3.5" />
                   <span>
                     {saving
                       ? 'Saving...'
                       : isNewProduct
-                        ? 'Create Product'
+                        ? 'Create Remedy'
                         : 'Save Changes'}
                   </span>
                 </button>

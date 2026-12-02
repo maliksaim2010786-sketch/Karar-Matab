@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   ChevronLeft,
   ChevronRight,
@@ -57,6 +58,12 @@ import {
   WishlistPage,
 } from './components/EcommercePages';
 import { AdminDashboard, AdminGateScreen } from './components/AdminPanel';
+import {
+  AnimatedWordText,
+  FlyToCartOverlay,
+  FlyingCartItem,
+  IntroSplashScreen,
+} from './components/StoreAnimations';
 
 interface AdminStatusResponse {
   requiresSetup: boolean;
@@ -103,8 +110,22 @@ export default function App() {
 
   // Admin & Backend State (token held strictly in React memory, never localStorage)
   const [adminToken, setAdminToken] = useState<string | null>(null);
+  const [adminUsername, setAdminUsername] = useState<string>('Administrator');
   const [adminStatus, setAdminStatus] = useState<AdminStatusResponse | null>(null);
-  const [adminViewMode, setAdminViewMode] = useState<'loading' | 'gate' | 'dashboard' | 'storefront'>('loading');
+  const [adminViewMode, setAdminViewMode] = useState<'loading' | 'gate' | 'dashboard' | 'storefront'>(
+    initialRoute.page === 'admin' ? 'gate' : 'storefront'
+  );
+  const [showIntroSplash, setShowIntroSplash] = useState<boolean>(
+    initialRoute.page !== 'admin'
+  );
+  const [flyingCartItems, setFlyingCartItems] = useState<FlyingCartItem[]>([]);
+  const [cartPulseKey, setCartPulseKey] = useState<number>(0);
+  const lastAddOriginRef = React.useRef<{
+    x: number;
+    y: number;
+    imgSrc?: string;
+    ts: number;
+  } | null>(null);
 
   // Dynamic Backend-Driven Storefront Content
   const [storeProducts, setStoreProducts] = useState<Product[]>(PRODUCTS);
@@ -134,7 +155,7 @@ export default function App() {
   const [notifiedIds, setNotifiedIds] = useState<string[]>([]);
   const [newsletterEmail, setNewsletterEmail] = useState('');
   const [newsletterSaved, setNewsletterSaved] = useState(false);
-  const [toastMsg, setToastMsg] = useState<{ text: string; isCart?: boolean } | null>(null);
+  const [toastMsg, setToastMsg] = useState<{ text: string; detail?: string; isCart?: boolean } | null>(null);
 
   const [wishlistIds, setWishlistIds] = useState<string[]>(() => {
     try {
@@ -248,42 +269,80 @@ export default function App() {
       : {};
     try {
       const [statusRes, storeRes] = await Promise.all([
-        fetch('/api/admin/status', { headers }),
-        fetch('/api/storefront', { headers }),
+        fetch('/api/admin/status', { headers, cache: 'no-store' }),
+        fetch('/api/storefront', { headers, cache: 'no-store' }),
       ]);
+      if (!statusRes.ok) {
+        throw new Error('Failed to verify admin status');
+      }
       const statusData = (await statusRes.json()) as AdminStatusResponse;
       setAdminStatus(statusData);
 
-      const storeData = await storeRes.json();
-      if (storeData?.settings) {
-        setStoreSettings((prev) => ({ ...prev, ...storeData.settings }));
-      }
-      if (!storeData?.locked) {
-        applyStorefrontData(storeData as StorefrontData);
+      if (storeRes.ok) {
+        const storeData = await storeRes.json();
+        if (storeData?.settings) {
+          setStoreSettings((prev) => ({ ...prev, ...storeData.settings }));
+        }
+        if (!storeData?.locked) {
+          applyStorefrontData(storeData as StorefrontData);
+        }
       }
 
       setAdminViewMode((prevMode) => {
-        if (initialRoute.page === 'admin' || currentPage === 'admin') {
+        if (currentPage === 'admin') {
           return activeToken && statusData.authenticated ? 'dashboard' : 'gate';
-        }
-        if (prevMode === 'loading') {
-          if (statusData.gateEnabled || statusData.strictPrivateStorefront) {
-            return 'gate';
-          }
-          return 'storefront';
         }
         if (statusData.strictPrivateStorefront && !(activeToken && statusData.authenticated)) {
           return 'gate';
         }
-        return prevMode;
+        if (prevMode === 'dashboard' && activeToken && statusData.authenticated) {
+          return 'dashboard';
+        }
+        return 'storefront';
       });
     } catch {
-      setAdminViewMode((prev) => (prev === 'loading' ? 'storefront' : prev));
+      setAdminViewMode((prev) => (currentPage === 'admin' ? 'gate' : prev));
     }
   };
 
   useEffect(() => {
     fetchBackendState(null);
+  }, []);
+
+  // Capture the clicked button or product visual rect so FlyToCart launches from the exact item
+  useEffect(() => {
+    const capturePointerOrigin = (e: Event) => {
+      const target = e.target as HTMLElement | null;
+      if (!target) return;
+      const btn = target.closest('button');
+      const anchor = btn || target;
+      const card = anchor.closest('[class*="rounded-xl"], [class*="rounded-2xl"], [class*="rounded-lg"]');
+      const cardVisual = card?.querySelector('img, svg') as HTMLElement | null;
+      const visualRect = cardVisual?.getBoundingClientRect();
+      const useCardVisual =
+        visualRect &&
+        visualRect.width >= 24 &&
+        visualRect.width <= 380 &&
+        visualRect.height >= 24;
+      const rect = useCardVisual ? visualRect : anchor.getBoundingClientRect();
+      if (rect.width > 0 || rect.height > 0) {
+        lastAddOriginRef.current = {
+          x: rect.left + rect.width / 2,
+          y: rect.top + rect.height / 2,
+          imgSrc:
+            useCardVisual && cardVisual?.tagName === 'IMG'
+              ? cardVisual.getAttribute('src') || undefined
+              : undefined,
+          ts: Date.now(),
+        };
+      }
+    };
+    window.addEventListener('pointerdown', capturePointerOrigin, true);
+    window.addEventListener('click', capturePointerOrigin, true);
+    return () => {
+      window.removeEventListener('pointerdown', capturePointerOrigin, true);
+      window.removeEventListener('click', capturePointerOrigin, true);
+    };
   }, []);
 
   useEffect(() => {
@@ -325,15 +384,59 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const showToast = (text: string, isCart = false) => {
-    setToastMsg({ text, isCart });
+  const showToast = (text: string, isCart = false, detail?: string) => {
+    setToastMsg({ text, isCart, detail });
     setTimeout(() => {
-      setToastMsg((prev) => (prev?.text === text ? null : prev));
+      setToastMsg((prev) =>
+        prev?.text === text && prev?.detail === detail ? null : prev
+      );
     }, 3200);
   };
 
   const getCartQty = (id: string) =>
     cartItems.find((item) => item.id === id)?.quantity || 0;
+
+  const launchFlyToCart = (
+    productName: string,
+    visual: VisualStyle,
+    customImage?: string
+  ) => {
+    if (cartOpen) return;
+    if (
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    ) {
+      setCartPulseKey((k) => k + 1);
+      return;
+    }
+
+    const cartEl = document.getElementById('header-cart-target');
+    if (!cartEl) return;
+    const cartRect = cartEl.getBoundingClientRect();
+    const endX = cartRect.left + cartRect.width / 2;
+    const endY = cartRect.top + cartRect.height / 2;
+
+    const origin = lastAddOriginRef.current;
+    const isFreshOrigin = origin && Date.now() - origin.ts < 1200;
+    const startX = isFreshOrigin ? origin.x : window.innerWidth / 2;
+    const startY = isFreshOrigin ? origin.y : window.innerHeight * 0.55;
+    const resolvedImage = customImage || (isFreshOrigin ? origin.imgSrc : undefined);
+
+    const flyId = `fly-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    setFlyingCartItems((prev) => [
+      ...prev.slice(-4),
+      {
+        id: flyId,
+        productName,
+        visual,
+        customImage: resolvedImage,
+        startX,
+        startY,
+        endX,
+        endY,
+      },
+    ]);
+  };
 
   const addToCart = (
     product: Product,
@@ -348,6 +451,8 @@ export default function App() {
       variantLabel && overrideId && overrideId !== product.id
         ? `${product.name} (${variantLabel.split('(')[0].trim()})`
         : product.name;
+
+    launchFlyToCart(lineName, product.visual, product.customImage);
 
     setCartItems((prev) => {
       const existing = prev.find((i) => i.id === lineId);
@@ -370,7 +475,7 @@ export default function App() {
         },
       ];
     });
-    showToast(`Added "${lineName}" to cart`, true);
+    showToast('Product Added Successfully!', true, lineName);
   };
 
   const handleBuyNow = (
@@ -439,6 +544,7 @@ export default function App() {
 
   const addCustomBasketToCart = (name: string, price: number, items: Product[]) => {
     const customId = `custom-basket-${Date.now()}`;
+    launchFlyToCart(name, 'basket-gut');
     setCartItems((prev) => [
       ...prev,
       {
@@ -450,11 +556,18 @@ export default function App() {
         subtitle: items.map((i) => i.name.split('(')[0].trim()).join(' + '),
       },
     ]);
-    setCartOpen(true);
-    showToast(`Added "${name}" to cart`, true);
+    window.setTimeout(() => setCartOpen(true), 920);
+    showToast('Product Added Successfully!', true, name);
   };
 
   const updateCartQty = (id: string, delta: number) => {
+    if (delta > 0 && !cartOpen) {
+      const existing = cartItems.find((item) => item.id === id);
+      if (existing) {
+        launchFlyToCart(existing.name, existing.visual, existing.customImage);
+        showToast('Product Added Successfully!', true, existing.name);
+      }
+    }
     setCartItems((prev) =>
       prev
         .map((item) =>
@@ -585,8 +698,11 @@ export default function App() {
           adminStatus?.strictPrivateStorefront ?? storeSettings.strictPrivateStorefront
         )}
         brandName={storeSettings.brandName}
-        onAuthenticated={async (token) => {
+        onAuthenticated={async (token, username) => {
           setAdminToken(token);
+          if (username && username.trim()) {
+            setAdminUsername(username.trim());
+          }
           await fetchBackendState(token);
           setAdminViewMode('dashboard');
           if (currentPage === 'admin') {
@@ -609,6 +725,7 @@ export default function App() {
     return (
       <AdminDashboard
         token={adminToken}
+        adminUsername={adminUsername}
         onLogout={() => {
           setAdminToken(null);
           setAdminViewMode('gate');
@@ -630,6 +747,20 @@ export default function App() {
 
   return (
     <div className="min-h-screen flex flex-col bg-[#FAF8F4] text-[#15241B]">
+      <IntroSplashScreen
+        visible={showIntroSplash}
+        brandName={storeSettings.brandName}
+        onComplete={() => setShowIntroSplash(false)}
+      />
+
+      <FlyToCartOverlay
+        items={flyingCartItems}
+        onComplete={(id) => {
+          setFlyingCartItems((prev) => prev.filter((item) => item.id !== id));
+          setCartPulseKey((k) => k + 1);
+        }}
+      />
+
       <Header
         products={storeProducts}
         brandName={storeSettings.brandName}
@@ -648,18 +779,28 @@ export default function App() {
         onSelectProduct={handleOpenProduct}
         onAddToCart={addToCart}
         cartCount={cartCount}
+        cartPulseKey={cartPulseKey}
         wishlistCount={wishlistIds.length}
         ordersCount={orders.length}
         onOpenCart={() => setCartOpen(true)}
         onOpenWhatsAppOrder={() => setCartOpen(true)}
         currentPage={currentPage}
+        introReady={!showIntroSplash}
         onNavigate={(page) => {
           if (page === 'remedies') setActiveCategory('all');
           navigate(page);
         }}
       />
 
-      <main className="flex-1">
+      <motion.main
+        initial={showIntroSplash ? { opacity: 0, scale: 0.985 } : false}
+        animate={{
+          opacity: showIntroSplash ? 0 : 1,
+          scale: showIntroSplash ? 0.985 : 1,
+        }}
+        transition={{ duration: 0.65, ease: [0.16, 1, 0.3, 1] }}
+        className="flex-1"
+      >
         {currentPage === 'remedies' && (
           <RemediesPage
             products={storeProducts}
@@ -821,37 +962,92 @@ export default function App() {
                 <div className="grid grid-cols-1 lg:grid-cols-12 items-center gap-4 sm:px-8">
                   <div className="lg:col-span-6 space-y-5">
                     <div className="flex flex-wrap items-center gap-4 sm:gap-5">
-                      <h1 className="text-4xl sm:text-[46px] font-extrabold leading-[1.06] tracking-tight whitespace-pre-line text-balance">
-                        {currentSlide.title}
-                      </h1>
-                      <StarburstBadge
-                        topText={currentSlide.badgeTop}
-                        mainText={currentSlide.badgeMain}
-                        bottomText={currentSlide.badgeBottom}
+                      <AnimatedWordText
+                        key={`hero-title-${currentSlide.id}-${!showIntroSplash}`}
+                        as="h1"
+                        text={currentSlide.title}
+                        ready={!showIntroSplash}
+                        delay={0.12}
+                        stagger={0.095}
+                        className="text-4xl sm:text-[46px] font-extrabold leading-[1.06] tracking-tight whitespace-pre-line text-balance"
                       />
+                      <motion.div
+                        key={`hero-badge-${currentSlide.id}-${!showIntroSplash}`}
+                        initial={{ opacity: 0, scale: 0.45, rotate: -22 }}
+                        animate={
+                          !showIntroSplash
+                            ? {
+                                opacity: 1,
+                                scale: [0.45, 1.1, 1],
+                                rotate: [-22, 6, 0],
+                                y: [0, -4, 0],
+                              }
+                            : { opacity: 0, scale: 0.45 }
+                        }
+                        transition={{
+                          duration: 0.75,
+                          delay: 0.42,
+                          ease: [0.16, 1, 0.3, 1],
+                          y: { duration: 3.4, repeat: Infinity, ease: 'easeInOut', delay: 1.1 },
+                        }}
+                      >
+                        <StarburstBadge
+                          topText={currentSlide.badgeTop}
+                          mainText={currentSlide.badgeMain}
+                          bottomText={currentSlide.badgeBottom}
+                        />
+                      </motion.div>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-3">
-                      <button
+                    <motion.div
+                      key={`hero-cta-${currentSlide.id}-${!showIntroSplash}`}
+                      initial={{ opacity: 0, y: 16 }}
+                      animate={!showIntroSplash ? { opacity: 1, y: 0 } : { opacity: 0, y: 16 }}
+                      transition={{ duration: 0.5, delay: 0.55, ease: [0.16, 1, 0.3, 1] }}
+                      className="flex flex-wrap items-center gap-3"
+                    >
+                      <motion.button
                         type="button"
                         onClick={handleHeroPrimary}
-                        className="px-5 py-2.5 rounded-md bg-[#E5BC4A] hover:bg-[#ECC864] text-[#112718] text-xs sm:text-sm font-bold transition-colors whitespace-nowrap cursor-pointer shadow-sm"
+                        whileHover={{ y: -2, scale: 1.02 }}
+                        whileTap={{ scale: 0.96 }}
+                        className="group relative overflow-hidden px-5 py-2.5 rounded-md bg-[#E5BC4A] hover:bg-[#ECC864] text-[#112718] text-xs sm:text-sm font-bold transition-colors whitespace-nowrap cursor-pointer shadow-sm"
                       >
-                        {currentSlide.primaryCta}
-                      </button>
-                      <button
+                        <span
+                          aria-hidden="true"
+                          className="pointer-events-none absolute inset-y-0 left-0 w-1/2 -translate-x-[130%] -skew-x-20 bg-gradient-to-r from-transparent via-white/45 to-transparent group-hover:translate-x-[260%] transition-transform duration-600"
+                        />
+                        <span className="relative z-10">{currentSlide.primaryCta}</span>
+                      </motion.button>
+                      <motion.button
                         type="button"
                         onClick={handleHeroSecondary}
+                        whileHover={{ y: -2, scale: 1.02 }}
+                        whileTap={{ scale: 0.96 }}
                         className="px-5 py-2.5 rounded-md border border-[#A58F4B] bg-[#013920] hover:bg-[#085230] text-white text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap cursor-pointer"
                       >
                         {currentSlide.secondaryCta}
-                      </button>
-                    </div>
+                      </motion.button>
+                    </motion.div>
                   </div>
 
-                  <div className="lg:col-span-6 flex justify-center lg:justify-end">
+                  <motion.div
+                    initial={{ opacity: 0, x: 24, scale: 0.94 }}
+                    animate={
+                      !showIntroSplash
+                        ? { opacity: 1, x: 0, scale: 1, y: [0, -6, 0] }
+                        : { opacity: 0, x: 24, scale: 0.94 }
+                    }
+                    transition={{
+                      duration: 0.8,
+                      delay: 0.25,
+                      ease: [0.16, 1, 0.3, 1],
+                      y: { duration: 5.5, repeat: Infinity, ease: 'easeInOut', delay: 1 },
+                    }}
+                    className="lg:col-span-6 flex justify-center lg:justify-end"
+                  >
                     <HeroApothecaryComposition />
-                  </div>
+                  </motion.div>
                 </div>
 
                 {/* Slide Indicators */}
@@ -874,19 +1070,33 @@ export default function App() {
             {/* 2. SHOP BY HEALTH CATEGORY */}
             <section className="bg-white py-7 sm:py-9">
               <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8">
-                <h2 className="text-[22px] sm:text-[26px] font-bold text-center text-[#161717] tracking-tight mb-6">
-                  Shop by Health Category
-                </h2>
+                <AnimatedWordText
+                  as="h2"
+                  text="Shop by Health Category"
+                  triggerOnView
+                  stagger={0.075}
+                  className="text-[22px] sm:text-[26px] font-bold text-center text-[#161717] tracking-tight mb-6"
+                />
 
                 <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4 sm:gap-6">
-                  {storeCategories.map((cat) => (
-                    <button
+                  {storeCategories.map((cat, idx) => (
+                    <motion.button
                       key={cat.id}
                       type="button"
                       onClick={() => handleCategoryClick(cat.id)}
+                      initial={{ opacity: 0, y: 18, scale: 0.92 }}
+                      whileInView={{ opacity: 1, y: 0, scale: 1 }}
+                      viewport={{ once: true, amount: 0.2 }}
+                      transition={{
+                        duration: 0.45,
+                        delay: idx * 0.055,
+                        ease: [0.16, 1, 0.3, 1],
+                      }}
+                      whileHover={{ y: -4 }}
+                      whileTap={{ scale: 0.96 }}
                       className="group flex flex-col items-center text-center py-1 rounded-xl transition-all cursor-pointer"
                     >
-                      <div className="w-[84px] h-[84px] rounded-full bg-[#D2E8D8] flex items-center justify-center transition-transform duration-200 group-hover:-translate-y-0.5 overflow-hidden">
+                      <div className="w-[84px] h-[84px] rounded-full bg-[#D2E8D8] flex items-center justify-center transition-all duration-300 group-hover:scale-105 group-hover:shadow-[0_10px_24px_rgba(11,70,36,0.16)] overflow-hidden">
                         {cat.id === 'raw-herbs' ? (
                           <img
                             src="/assets/extracted/cat_raw_herbs.png"
@@ -898,10 +1108,10 @@ export default function App() {
                           <CategoryIcon id={cat.id} />
                         )}
                       </div>
-                      <span className="mt-2.5 text-[13px] font-semibold text-[#1A3026] leading-tight whitespace-nowrap">
+                      <span className="mt-2.5 text-[13px] font-semibold text-[#1A3026] leading-tight whitespace-nowrap group-hover:text-[#0B4624] transition-colors">
                         {cat.name}
                       </span>
-                    </button>
+                    </motion.button>
                   ))}
                 </div>
               </div>
@@ -910,17 +1120,31 @@ export default function App() {
             {/* 3. TODAY'S DEALS (Bundle Deals + SuperDeals) */}
             <section className="bg-[#FAF0D6] py-7 sm:py-8">
               <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8">
-                <h2 className="text-[22px] sm:text-[26px] font-bold text-center text-[#161717] tracking-tight mb-5">
-                  Today&apos;s Deals
-                </h2>
+                <AnimatedWordText
+                  as="h2"
+                  text="Today's Deals"
+                  triggerOnView
+                  stagger={0.085}
+                  className="text-[22px] sm:text-[26px] font-bold text-center text-[#161717] tracking-tight mb-5"
+                />
 
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-5">
                   {/* Bundle Deals Card */}
-                  <div className="bg-white rounded-xl p-4 sm:p-5 shadow-xs border border-[#EAE1CB]">
+                  <motion.div
+                    initial={{ opacity: 0, y: 22 }}
+                    whileInView={{ opacity: 1, y: 0 }}
+                    viewport={{ once: true, amount: 0.2 }}
+                    transition={{ duration: 0.55, ease: [0.16, 1, 0.3, 1] }}
+                    className="bg-white rounded-xl p-4 sm:p-5 shadow-xs border border-[#EAE1CB]"
+                  >
                     <div className="flex items-center justify-between gap-2 mb-3.5">
-                      <h3 className="text-[18px] sm:text-[20px] font-bold text-[#161717] tracking-tight">
-                        Bundle Deals
-                      </h3>
+                      <AnimatedWordText
+                        as="h3"
+                        text="Bundle Deals"
+                        triggerOnView
+                        stagger={0.08}
+                        className="text-[18px] sm:text-[20px] font-bold text-[#161717] tracking-tight"
+                      />
                       <button
                         type="button"
                         onClick={() => navigate('deals')}
@@ -964,14 +1188,24 @@ export default function App() {
                         );
                       })}
                     </div>
-                  </div>
+                  </motion.div>
 
                   {/* SuperDeals Card */}
-                  <div className="bg-white rounded-xl p-4 sm:p-5 shadow-xs border border-[#EAE1CB]">
+                  <motion.div
+                    initial={{ opacity: 0, y: 22 }}
+                    whileInView={{ opacity: 1, y: 0 }}
+                    viewport={{ once: true, amount: 0.2 }}
+                    transition={{ duration: 0.55, delay: 0.1, ease: [0.16, 1, 0.3, 1] }}
+                    className="bg-white rounded-xl p-4 sm:p-5 shadow-xs border border-[#EAE1CB]"
+                  >
                     <div className="flex items-center justify-between gap-2 mb-3.5">
-                      <h3 className="text-[18px] sm:text-[20px] font-bold text-[#161717] tracking-tight">
-                        SuperDeals
-                      </h3>
+                      <AnimatedWordText
+                        as="h3"
+                        text="SuperDeals"
+                        triggerOnView
+                        stagger={0.08}
+                        className="text-[18px] sm:text-[20px] font-bold text-[#161717] tracking-tight"
+                      />
                       <button
                         type="button"
                         onClick={() => navigate('deals')}
@@ -1017,7 +1251,7 @@ export default function App() {
                         );
                       })}
                     </div>
-                  </div>
+                  </motion.div>
                 </div>
               </div>
             </section>
@@ -1025,15 +1259,28 @@ export default function App() {
             {/* 4. BUILD YOUR CUSTOM HERBAL BASKET — PICK ANY 3 & SAVE 30% */}
             <section className="bg-[#C6D9C7] py-10 sm:py-12">
               <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-                <h2 className="font-serif-display text-2xl sm:text-3xl font-bold text-center text-[#132A1D] mb-7 text-balance">
-                  Build Your Custom Herbal Basket — Pick Any 3 &amp; Save 30%
-                </h2>
+                <AnimatedWordText
+                  as="h2"
+                  text="Build Your Custom Herbal Basket — Pick Any 3 & Save 30%"
+                  triggerOnView
+                  stagger={0.055}
+                  className="font-serif-display text-2xl sm:text-3xl font-bold text-center text-[#132A1D] mb-7 text-balance"
+                />
 
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                  {storePresets.map((preset) => (
-                    <div
+                  {storePresets.map((preset, idx) => (
+                    <motion.div
                       key={preset.id}
-                      className="bg-[#F4E5C3] rounded-2xl p-5 shadow-xs border border-[#DFCCA0] flex flex-col justify-between text-center hover:-translate-y-0.5 transition-transform"
+                      initial={{ opacity: 0, y: 24 }}
+                      whileInView={{ opacity: 1, y: 0 }}
+                      viewport={{ once: true, amount: 0.2 }}
+                      transition={{
+                        duration: 0.5,
+                        delay: idx * 0.09,
+                        ease: [0.16, 1, 0.3, 1],
+                      }}
+                      whileHover={{ y: -4 }}
+                      className="bg-[#F4E5C3] rounded-2xl p-5 shadow-xs hover:shadow-md border border-[#DFCCA0] flex flex-col justify-between text-center transition-shadow"
                     >
                       <div>
                         <div className="w-full h-40 rounded-xl bg-white overflow-hidden flex items-center justify-center">
@@ -1048,8 +1295,9 @@ export default function App() {
                         <div className="text-base font-bold text-[#143D26] tabular-nums mb-3">
                           {formatPKR(preset.price)}
                         </div>
-                        <button
+                        <motion.button
                           type="button"
+                          whileTap={{ scale: 0.96 }}
                           onClick={() => {
                             setActivePreset(preset);
                             navigate('baskets');
@@ -1057,9 +1305,9 @@ export default function App() {
                           className="px-5 py-2 rounded-md bg-[#113A24] hover:bg-[#1A5234] text-white text-xs font-semibold transition-colors cursor-pointer"
                         >
                           Customize Basket
-                        </button>
+                        </motion.button>
                       </div>
-                    </div>
+                    </motion.div>
                   ))}
                 </div>
               </div>
@@ -1070,30 +1318,53 @@ export default function App() {
               <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
                 {/* 4 Trust Pillars */}
                 <div className="grid grid-cols-2 lg:grid-cols-4 gap-6 py-1">
-                  <div className="flex items-center justify-center gap-3">
+                  <motion.div
+                    initial={{ opacity: 0, y: 14 }}
+                    whileInView={{ opacity: 1, y: 0 }}
+                    viewport={{ once: true, amount: 0.3 }}
+                    transition={{ duration: 0.4, delay: 0 }}
+                    className="flex items-center justify-center gap-3"
+                  >
                     <Leaf className="w-7 h-7 text-[#DFBD69] shrink-0" />
                     <div>
                       <div className="text-base font-bold leading-tight">100%</div>
                       <div className="text-xs text-[#D1E0D4]">Pure Jari Bootiyan</div>
                     </div>
-                  </div>
-                  <div className="flex items-center justify-center gap-3">
+                  </motion.div>
+                  <motion.div
+                    initial={{ opacity: 0, y: 14 }}
+                    whileInView={{ opacity: 1, y: 0 }}
+                    viewport={{ once: true, amount: 0.3 }}
+                    transition={{ duration: 0.4, delay: 0.08 }}
+                    className="flex items-center justify-center gap-3"
+                  >
                     <Award className="w-7 h-7 text-[#DFBD69] shrink-0" />
                     <div>
                       <div className="text-base font-bold leading-tight">500+</div>
                       <div className="text-xs text-[#D1E0D4]">Herbal Formulations</div>
                     </div>
-                  </div>
-                  <div className="flex items-center justify-center gap-3">
+                  </motion.div>
+                  <motion.div
+                    initial={{ opacity: 0, y: 14 }}
+                    whileInView={{ opacity: 1, y: 0 }}
+                    viewport={{ once: true, amount: 0.3 }}
+                    transition={{ duration: 0.4, delay: 0.16 }}
+                    className="flex items-center justify-center gap-3"
+                  >
                     <Truck className="w-7 h-7 text-[#DFBD69] shrink-0" />
                     <div>
                       <div className="text-base font-bold leading-tight">Cash</div>
                       <div className="text-xs text-[#D1E0D4]">on Delivery</div>
                     </div>
-                  </div>
-                  <button
+                  </motion.div>
+                  <motion.button
                     type="button"
                     onClick={() => navigate('consult')}
+                    initial={{ opacity: 0, y: 14 }}
+                    whileInView={{ opacity: 1, y: 0 }}
+                    viewport={{ once: true, amount: 0.3 }}
+                    transition={{ duration: 0.4, delay: 0.24 }}
+                    whileHover={{ scale: 1.03 }}
                     className="flex items-center justify-center gap-3 text-left hover:opacity-90 transition-opacity cursor-pointer"
                   >
                     <Headphones className="w-7 h-7 text-[#DFBD69] shrink-0" />
@@ -1103,15 +1374,27 @@ export default function App() {
                         Hakeem Support
                       </div>
                     </div>
-                  </button>
+                  </motion.button>
                 </div>
 
                 {/* Dual Hub Cards */}
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 text-[#15241B]">
                   {/* Bulk Saver Herbs Hub */}
-                  <div className="bg-white rounded-2xl p-5 sm:p-6 shadow-md">
+                  <motion.div
+                    initial={{ opacity: 0, y: 20 }}
+                    whileInView={{ opacity: 1, y: 0 }}
+                    viewport={{ once: true, amount: 0.15 }}
+                    transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
+                    className="bg-white rounded-2xl p-5 sm:p-6 shadow-md"
+                  >
                     <div className="flex items-center justify-between gap-2 mb-4">
-                      <h3 className="text-lg font-bold text-[#14271C]">Bulk Saver Herbs Hub</h3>
+                      <AnimatedWordText
+                        as="h3"
+                        text="Bulk Saver Herbs Hub"
+                        triggerOnView
+                        stagger={0.07}
+                        className="text-lg font-bold text-[#14271C]"
+                      />
                       <button
                         type="button"
                         onClick={() => navigate('herbs')}
@@ -1121,9 +1404,14 @@ export default function App() {
                       </button>
                     </div>
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                      {bulkHerbs.map((herb) => (
-                        <div
+                      {bulkHerbs.map((herb, idx) => (
+                        <motion.div
                           key={herb.id}
+                          initial={{ opacity: 0, y: 14 }}
+                          whileInView={{ opacity: 1, y: 0 }}
+                          viewport={{ once: true, amount: 0.15 }}
+                          transition={{ duration: 0.38, delay: idx * 0.05 }}
+                          whileHover={{ y: -3 }}
                           className="rounded-xl bg-[#F7F7F5] p-2 flex flex-col items-center text-center border border-[#ECEAE2] hover:border-[#164229] transition-colors"
                         >
                           <button
@@ -1147,15 +1435,27 @@ export default function App() {
                               compact
                             />
                           </div>
-                        </div>
+                        </motion.div>
                       ))}
                     </div>
-                  </div>
+                  </motion.div>
 
                   {/* Buy Again / Monthly Refills */}
-                  <div className="bg-white rounded-2xl p-5 sm:p-6 shadow-md">
+                  <motion.div
+                    initial={{ opacity: 0, y: 20 }}
+                    whileInView={{ opacity: 1, y: 0 }}
+                    viewport={{ once: true, amount: 0.15 }}
+                    transition={{ duration: 0.5, delay: 0.1, ease: [0.16, 1, 0.3, 1] }}
+                    className="bg-white rounded-2xl p-5 sm:p-6 shadow-md"
+                  >
                     <div className="flex items-center justify-between gap-2 mb-4">
-                      <h3 className="text-lg font-bold text-[#14271C]">Buy Again / Monthly Refills</h3>
+                      <AnimatedWordText
+                        as="h3"
+                        text="Buy Again / Monthly Refills"
+                        triggerOnView
+                        stagger={0.07}
+                        className="text-lg font-bold text-[#14271C]"
+                      />
                       <button
                         type="button"
                         onClick={() => navigate('remedies')}
@@ -1165,9 +1465,14 @@ export default function App() {
                       </button>
                     </div>
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                      {monthlyRefills.map((item) => (
-                        <div
+                      {monthlyRefills.map((item, idx) => (
+                        <motion.div
                           key={item.id}
+                          initial={{ opacity: 0, y: 14 }}
+                          whileInView={{ opacity: 1, y: 0 }}
+                          viewport={{ once: true, amount: 0.15 }}
+                          transition={{ duration: 0.38, delay: idx * 0.05 }}
+                          whileHover={{ y: -3 }}
                           className="rounded-xl bg-[#F7F7F5] p-2 flex flex-col items-center text-center border border-[#ECEAE2] hover:border-[#164229] transition-colors"
                         >
                           {item.badge && (
@@ -1200,10 +1505,10 @@ export default function App() {
                               compact
                             />
                           </div>
-                        </div>
+                        </motion.div>
                       ))}
                     </div>
-                  </div>
+                  </motion.div>
                 </div>
               </div>
             </section>
@@ -1211,18 +1516,31 @@ export default function App() {
             {/* 6. BESTSELLING HERBAL PRODUCTS & FLASH OFFERS */}
             <section className="bg-white py-7 sm:py-9">
               <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8">
-                <h2 className="text-[22px] sm:text-[26px] font-bold text-center text-[#161717] tracking-tight mb-5">
-                  Bestselling Herbal Products &amp; Flash Offers
-                </h2>
+                <AnimatedWordText
+                  as="h2"
+                  text="Bestselling Herbal Products & Flash Offers"
+                  triggerOnView
+                  stagger={0.07}
+                  className="text-[22px] sm:text-[26px] font-bold text-center text-[#161717] tracking-tight mb-5"
+                />
 
                 <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 sm:gap-3">
                   {bestsellers.map((product, idx) => {
                     const bestImg = product.customImage || (idx < 6 ? `/assets/extracted/best_${idx + 1}.png` : '');
                     const badgeLabels = ['50% OFF', '40% OFF', '35% OFF', '50% OFF', '40% OFF', '50% OFF'];
                     return (
-                      <div
+                      <motion.div
                         key={product.id}
-                        className="group rounded-xl border border-[#EAEAE5] bg-white p-2.5 flex flex-col justify-between hover:shadow-md transition-all"
+                        initial={{ opacity: 0, y: 20 }}
+                        whileInView={{ opacity: 1, y: 0 }}
+                        viewport={{ once: true, amount: 0.15 }}
+                        transition={{
+                          duration: 0.44,
+                          delay: idx * 0.05,
+                          ease: [0.16, 1, 0.3, 1],
+                        }}
+                        whileHover={{ y: -4 }}
+                        className="group rounded-xl border border-[#EAEAE5] bg-white p-2.5 flex flex-col justify-between hover:shadow-md hover:border-[#C5D6C9] transition-all"
                       >
                         <div>
                           <button
@@ -1240,7 +1558,7 @@ export default function App() {
                                 src={bestImg}
                                 alt={product.name}
                                 referrerPolicy="no-referrer"
-                                className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-200"
+                                className="w-full h-full object-cover group-hover:scale-[1.05] transition-transform duration-300"
                               />
                             ) : (
                               <ProductVisual visual={product.visual} label={product.name} className="w-full h-full" />
@@ -1284,7 +1602,7 @@ export default function App() {
                             onOpenCart={() => setCartOpen(true)}
                           />
                         </div>
-                      </div>
+                      </motion.div>
                     );
                   })}
                 </div>
@@ -1295,19 +1613,32 @@ export default function App() {
             <section className="bg-[#EDD7A3] py-10 sm:py-12">
               <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
                 <div className="text-center mb-7">
-                  <h2 className="font-serif-display text-2xl sm:text-3xl font-bold text-[#14271C]">
-                    Upcoming Herbal Formulations
-                  </h2>
+                  <AnimatedWordText
+                    as="h2"
+                    text="Upcoming Herbal Formulations"
+                    triggerOnView
+                    stagger={0.08}
+                    className="font-serif-display text-2xl sm:text-3xl font-bold text-[#14271C]"
+                  />
                   <p className="text-sm text-[#4F4737] mt-0.5">(Coming Soon)</p>
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-                  {storeUpcoming.map((item) => {
+                  {storeUpcoming.map((item, idx) => {
                     const isNotified = notifiedIds.includes(item.id);
                     return (
-                      <div
+                      <motion.div
                         key={item.id}
-                        className="bg-[#E4C98C] rounded-2xl p-4 shadow-xs border border-[#D4B675] flex items-center gap-4"
+                        initial={{ opacity: 0, y: 20 }}
+                        whileInView={{ opacity: 1, y: 0 }}
+                        viewport={{ once: true, amount: 0.2 }}
+                        transition={{
+                          duration: 0.48,
+                          delay: idx * 0.08,
+                          ease: [0.16, 1, 0.3, 1],
+                        }}
+                        whileHover={{ y: -3 }}
+                        className="bg-[#E4C98C] rounded-2xl p-4 shadow-xs hover:shadow-md border border-[#D4B675] flex items-center gap-4 transition-shadow"
                       >
                         <div className="w-24 h-24 rounded-xl bg-white overflow-hidden shrink-0 flex items-center justify-center">
                           <ProductVisual visual={item.visual} label={item.name} className="w-full h-full" />
@@ -1336,7 +1667,7 @@ export default function App() {
                             )}
                           </button>
                         </div>
-                      </div>
+                      </motion.div>
                     );
                   })}
                 </div>
@@ -1344,7 +1675,7 @@ export default function App() {
             </section>
           </>
         )}
-      </main>
+      </motion.main>
 
       {/* 8. FOOTER (Exact 5-column layout matching zoomed screenshot) */}
       <footer className="bg-[#0F3B22] text-[#E9F1EA] pt-10 pb-8">
@@ -1359,9 +1690,12 @@ export default function App() {
                   onClick={() => navigate('home')}
                   className="font-serif-display text-2xl font-bold text-white leading-[1.02] block text-left cursor-pointer"
                 >
-                  {storeSettings.brandName.split(' ').slice(0, 1).join(' ') || 'Karar'}
-                  <br />
-                  {storeSettings.brandName.split(' ').slice(1).join(' ') || 'Matab'}
+                  <AnimatedWordText
+                    as="span"
+                    text={`${storeSettings.brandName.split(' ').slice(0, 1).join(' ') || 'Karar'}\n${storeSettings.brandName.split(' ').slice(1).join(' ') || 'Matab'}`}
+                    triggerOnView
+                    stagger={0.14}
+                  />
                 </button>
                 <p className="mt-2 text-xs text-[#C7D9CA] leading-relaxed max-w-[210px]">
                   100% Pure Unani Herbal Care delivered across Pakistan.
@@ -1507,36 +1841,44 @@ export default function App() {
       )}
 
       {/* Interactive Feedback Toast */}
-      {toastMsg && (
-        <div
-          role="status"
-          className="fixed bottom-5 right-5 z-50 px-4 py-3 rounded-xl bg-[#0B4624] text-white text-xs sm:text-sm font-semibold shadow-xl border border-[#2C6B43] flex items-center gap-3 max-w-sm"
-        >
-          <div className="w-6 h-6 rounded-full bg-[#16B753]/20 text-[#E5BC4A] flex items-center justify-center shrink-0">
-            <Check className="w-4 h-4" />
-          </div>
-          <div className="flex-1 min-w-0">
-            <div className="truncate">{toastMsg.text}</div>
-            {toastMsg.isCart && cartCount > 0 && (
-              <div className="text-[11px] font-normal text-[#CBE2D0] tabular-nums">
-                {cartCount} {cartCount === 1 ? 'item' : 'items'} in cart &middot; {formatPKR(cartSubtotal)}
-              </div>
+      <AnimatePresence>
+        {toastMsg && (
+          <motion.div
+            key={`${toastMsg.text}-${toastMsg.detail || ''}`}
+            initial={{ opacity: 0, y: 22, scale: 0.94 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 16, scale: 0.95 }}
+            transition={{ duration: 0.32, ease: [0.16, 1, 0.3, 1] }}
+            role="status"
+            className="fixed bottom-5 right-5 z-50 px-4 py-3 rounded-xl bg-[#0B4624] text-white text-xs sm:text-sm font-semibold shadow-xl border border-[#2C6B43] flex items-center gap-3 max-w-sm"
+          >
+            <div className="w-6 h-6 rounded-full bg-[#16B753]/25 text-[#E5BC4A] flex items-center justify-center shrink-0">
+              <Check className="w-4 h-4" />
+            </div>
+            <div className="flex-1 min-w-0">
+              <div className="truncate font-bold">{toastMsg.text}</div>
+              {toastMsg.isCart && cartCount > 0 && (
+                <div className="text-[11px] font-normal text-[#CBE2D0] truncate tabular-nums">
+                  {toastMsg.detail ? `${toastMsg.detail} · ` : ''}
+                  {cartCount} {cartCount === 1 ? 'item' : 'items'} &middot; {formatPKR(cartSubtotal)}
+                </div>
+              )}
+            </div>
+            {toastMsg.isCart && (
+              <button
+                type="button"
+                onClick={() => {
+                  setToastMsg(null);
+                  setCartOpen(true);
+                }}
+                className="px-3 py-1.5 rounded-md bg-[#E5BC4A] hover:bg-[#ECC864] text-[#112A1C] text-xs font-bold whitespace-nowrap cursor-pointer shrink-0"
+              >
+                View Cart
+              </button>
             )}
-          </div>
-          {toastMsg.isCart && (
-            <button
-              type="button"
-              onClick={() => {
-                setToastMsg(null);
-                setCartOpen(true);
-              }}
-              className="px-3 py-1.5 rounded-md bg-[#E5BC4A] hover:bg-[#ECC864] text-[#112A1C] text-xs font-bold whitespace-nowrap cursor-pointer shrink-0"
-            >
-              View Cart
-            </button>
-          )}
-        </div>
-      )}
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Quick View Modal */}
       <ProductModal

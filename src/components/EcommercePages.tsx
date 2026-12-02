@@ -19,7 +19,8 @@ import {
   Search,
   RotateCcw,
   Star,
-  Clock,
+  FileText,
+  RefreshCw,
 } from 'lucide-react';
 import {
   OrderRecord,
@@ -27,10 +28,14 @@ import {
   Product,
   formatPKR,
   getCityDeliveryEstimate,
+  getOrderPaymentStatus,
+  getPaymentMethodLabel,
 } from '../data/catalog';
 import { ProductVisual } from './ApothecaryArt';
 import { AddToCartControl, CartItem } from './Modals';
 import { PageRoute } from './Header';
+import { AnimatedWordText } from './StoreAnimations';
+import { OfficialOrderReceiptCard, OrderTrackingPipeline } from './OrderTrackingReceipt';
 
 interface BreadcrumbProps {
   items: { label: string; onClick?: () => void }[];
@@ -96,9 +101,11 @@ export function CheckoutPage({
   const [notes, setNotes] = useState('');
   const [deliveryMethod, setDeliveryMethod] = useState<'standard' | 'express'>('standard');
   const [paymentMethod, setPaymentMethod] = useState<'cod' | 'wallet' | 'bank' | 'card'>('cod');
+  const [paymentConfirmed, setPaymentConfirmed] = useState(false);
   const [promoInput, setPromoInput] = useState('');
   const [appliedPromo, setAppliedPromo] = useState<string | null>(null);
   const [promoError, setPromoError] = useState<string | null>(null);
+  const [reviewModalOpen, setReviewModalOpen] = useState(false);
   const [submittingOrder, setSubmittingOrder] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [confirmedOrder, setConfirmedOrder] = useState<OrderRecord | null>(null);
@@ -150,10 +157,15 @@ export function CheckoutPage({
     }
   };
 
-  const handleSubmitOrder = async (e: React.FormEvent) => {
+  const handleOpenConfirmation = (e: React.FormEvent) => {
     e.preventDefault();
     if (items.length === 0) return;
+    setSubmitError(null);
+    setReviewModalOpen(true);
+  };
 
+  const handleConfirmPlaceOrder = async () => {
+    if (items.length === 0) return;
     setSubmitError(null);
     setSubmittingOrder(true);
     try {
@@ -169,6 +181,7 @@ export function CheckoutPage({
           address: address.trim(),
           deliveryMethod,
           paymentMethod,
+          paymentConfirmed: paymentMethod === 'card' ? true : paymentConfirmed,
           notes: notes.trim() || undefined,
           discountAmount: promoDiscount,
           items: items.map((item) => ({
@@ -184,15 +197,18 @@ export function CheckoutPage({
       const created = await res.json();
       if (!res.ok) {
         setSubmitError(created?.error || 'Could not place order. Please verify your details.');
+        setReviewModalOpen(false);
         setSubmittingOrder(false);
         return;
       }
 
       onRecordOrder(created as OrderRecord);
       setConfirmedOrder(created as OrderRecord);
+      setReviewModalOpen(false);
       onClearCart();
     } catch {
       setSubmitError('Unable to reach server. Please try again.');
+      setReviewModalOpen(false);
     } finally {
       setSubmittingOrder(false);
     }
@@ -215,82 +231,23 @@ export function CheckoutPage({
                 <CheckCircle2 className="w-9 h-9" />
               </div>
               <div className="text-xs font-bold uppercase tracking-wider text-[#0B6633]">
-                Order Confirmed &middot; Preparing Shipment
+                Order Confirmed &middot; Live Tracking Active
               </div>
-              <h1 className="font-serif-display text-2xl sm:text-3xl font-bold text-[#14271C]">
-                Thank You, {confirmedOrder.customerName}!
-              </h1>
+              <AnimatedWordText
+                as="h1"
+                text={`Thank You, ${confirmedOrder.customerName}!`}
+                stagger={0.08}
+                className="font-serif-display text-2xl sm:text-3xl font-bold text-[#14271C]"
+              />
               <p className="text-sm text-[#546459]">
                 Order reference <strong className="text-[#14271C]">#{confirmedOrder.orderRef}</strong>{' '}
-                has been logged for dispatch to <strong>{confirmedOrder.city}</strong>.
+                is confirmed for dispatch to <strong>{confirmedOrder.city}</strong>.
               </p>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs bg-[#FAF8F4] border border-[#E6DFCE] rounded-xl p-4">
-              <div>
-                <div className="text-[#637267]">Estimated Arrival</div>
-                <div className="font-bold text-[#14271C] mt-0.5">{confirmedOrder.estimatedDelivery}</div>
-              </div>
-              <div>
-                <div className="text-[#637267]">Payment Method</div>
-                <div className="font-bold text-[#14271C] mt-0.5">
-                  {confirmedOrder.paymentMethod === 'cod' && 'Cash on Delivery'}
-                  {confirmedOrder.paymentMethod === 'wallet' && 'JazzCash / EasyPaisa'}
-                  {confirmedOrder.paymentMethod === 'bank' && 'Bank Transfer (IBAN)'}
-                  {confirmedOrder.paymentMethod === 'card' && 'Debit / Credit Card'}
-                </div>
-              </div>
-              <div>
-                <div className="text-[#637267]">Contact Number</div>
-                <div className="font-bold text-[#14271C] mt-0.5">{confirmedOrder.phone}</div>
-              </div>
-            </div>
+            <OrderTrackingPipeline order={confirmedOrder} />
 
-            <div className="border border-[#E4E7E0] rounded-xl overflow-hidden">
-              <div className="px-4 py-3 bg-[#F5F8F5] border-b border-[#E4E7E0] text-xs font-bold text-[#14271C]">
-                Itemized Receipt
-              </div>
-              <div className="divide-y divide-[#F0EFE9] px-4">
-                {confirmedOrder.items.map((item) => (
-                  <div key={item.id} className="py-3 flex items-center justify-between gap-3 text-xs sm:text-sm">
-                    <div className="flex items-center gap-3 min-w-0">
-                      <div className="w-11 h-11 rounded-lg bg-[#FAF8F4] border border-[#ECEAE2] shrink-0 overflow-hidden">
-                        <ProductVisual visual={item.visual} label={item.name} className="w-full h-full" />
-                      </div>
-                      <div className="min-w-0">
-                        <div className="font-bold text-[#15241B] truncate">{item.name}</div>
-                        <div className="text-xs text-[#617066]">Qty: {item.quantity}</div>
-                      </div>
-                    </div>
-                    <div className="font-bold text-[#143D26] tabular-nums shrink-0">
-                      {formatPKR(item.price * item.quantity)}
-                    </div>
-                  </div>
-                ))}
-              </div>
-              <div className="bg-[#FAF8F4] px-4 py-3 border-t border-[#E4E7E0] space-y-1.5 text-xs sm:text-sm">
-                <div className="flex justify-between text-[#55645A]">
-                  <span>Subtotal</span>
-                  <span className="tabular-nums">{formatPKR(confirmedOrder.subtotal)}</span>
-                </div>
-                {confirmedOrder.discountAmount > 0 && (
-                  <div className="flex justify-between text-[#0B6633] font-semibold">
-                    <span>Promo Discount</span>
-                    <span className="tabular-nums">-{formatPKR(confirmedOrder.discountAmount)}</span>
-                  </div>
-                )}
-                <div className="flex justify-between text-[#55645A]">
-                  <span>Shipping</span>
-                  <span className="tabular-nums">
-                    {confirmedOrder.deliveryFee === 0 ? 'FREE' : formatPKR(confirmedOrder.deliveryFee)}
-                  </span>
-                </div>
-                <div className="flex justify-between text-base font-bold text-[#0B4624] pt-2 border-t border-[#E4DFD3]">
-                  <span>Total Payable</span>
-                  <span className="tabular-nums">{formatPKR(confirmedOrder.total)}</span>
-                </div>
-              </div>
-            </div>
+            <OfficialOrderReceiptCard order={confirmedOrder} />
 
             <div className="flex flex-col sm:flex-row gap-3">
               <button
@@ -299,7 +256,7 @@ export function CheckoutPage({
                 className="flex-1 py-3 px-5 rounded-lg bg-[#0B4624] hover:bg-[#125A31] text-white text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer"
               >
                 <Package className="w-4 h-4" />
-                Track This Order
+                Track Live Order Status
               </button>
               <button
                 type="button"
@@ -328,9 +285,12 @@ export function CheckoutPage({
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-10">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-6">
           <div>
-            <h1 className="font-serif-display text-2xl sm:text-3xl font-bold text-[#14271C]">
-              Checkout &amp; Delivery Details
-            </h1>
+            <AnimatedWordText
+              as="h1"
+              text="Checkout & Delivery Details"
+              stagger={0.075}
+              className="font-serif-display text-2xl sm:text-3xl font-bold text-[#14271C]"
+            />
             <p className="text-xs sm:text-sm text-[#546459] mt-0.5">
               Fast nationwide dispatch from Karar Matab Dispensary with Cash on Delivery &amp; digital payments.
             </p>
@@ -367,7 +327,7 @@ export function CheckoutPage({
             {/* Left Column: Customer, Shipping & Payment Form */}
             <form
               id="full-checkout-form"
-              onSubmit={handleSubmitOrder}
+              onSubmit={handleOpenConfirmation}
               className="lg:col-span-7 space-y-6"
             >
               {/* Contact Details */}
@@ -577,14 +537,36 @@ export function CheckoutPage({
                 </div>
 
                 {paymentMethod === 'wallet' && (
-                  <div className="p-3 rounded-lg bg-[#FAF8F4] border border-[#E5DEC9] text-xs text-[#3C4B41]">
-                    Send payment to Karar Matab Wallet <strong>{whatsappPhone}</strong> (JazzCash / EasyPaisa) after placing your order or share screenshot on WhatsApp.
+                  <div className="p-3.5 rounded-lg bg-[#FAF8F4] border border-[#E5DEC9] text-xs text-[#3C4B41] space-y-2.5">
+                    <div>
+                      Send payment to Karar Matab Wallet <strong>{whatsappPhone}</strong> (JazzCash / EasyPaisa) or share transfer screenshot on WhatsApp.
+                    </div>
+                    <label className="flex items-center gap-2 font-semibold text-[#14271C] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={paymentConfirmed}
+                        onChange={(e) => setPaymentConfirmed(e.target.checked)}
+                        className="w-4 h-4 accent-[#0B4624] rounded cursor-pointer"
+                      />
+                      <span>I have already sent this payment via JazzCash / EasyPaisa</span>
+                    </label>
                   </div>
                 )}
                 {paymentMethod === 'bank' && (
-                  <div className="p-3 rounded-lg bg-[#FAF8F4] border border-[#E5DEC9] text-xs text-[#3C4B41]">
-                    Account Title: <strong>Karar Matab Unani Dispensary</strong> &middot; IBAN:{' '}
-                    <strong>PK36MEZN0002110104598211</strong>
+                  <div className="p-3.5 rounded-lg bg-[#FAF8F4] border border-[#E5DEC9] text-xs text-[#3C4B41] space-y-2.5">
+                    <div>
+                      Account Title: <strong>Karar Matab Unani Dispensary</strong> &middot; IBAN:{' '}
+                      <strong>PK36MEZN0002110104598211</strong>
+                    </div>
+                    <label className="flex items-center gap-2 font-semibold text-[#14271C] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={paymentConfirmed}
+                        onChange={(e) => setPaymentConfirmed(e.target.checked)}
+                        className="w-4 h-4 accent-[#0B4624] rounded cursor-pointer"
+                      />
+                      <span>I have already transferred the amount to this IBAN</span>
+                    </label>
                   </div>
                 )}
               </div>
@@ -751,7 +733,7 @@ export function CheckoutPage({
                 disabled={submittingOrder}
                 className="w-full py-3.5 rounded-lg bg-[#0B4624] hover:bg-[#125A31] disabled:opacity-60 text-white text-sm font-bold transition-colors cursor-pointer shadow-xs"
               >
-                {submittingOrder ? 'Placing Order...' : `Place Order · ${formatPKR(total)}`}
+                {submittingOrder ? 'Confirming Order...' : `Review & Confirm Order · ${formatPKR(total)}`}
               </button>
 
               <div className="flex items-center justify-center gap-4 text-[11px] text-[#5B6B60] pt-1">
@@ -768,6 +750,120 @@ export function CheckoutPage({
           </div>
         )}
       </div>
+
+      {/* Step-Before-Submit Order Confirmation Modal */}
+      {reviewModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55 backdrop-blur-[1px]"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Confirm Your Order"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !submittingOrder) setReviewModalOpen(false);
+          }}
+        >
+          <div className="w-full max-w-lg bg-white rounded-2xl border border-[#DCE2DA] shadow-2xl overflow-hidden max-h-[90vh] flex flex-col">
+            <div className="px-5 py-4 bg-[#0B4624] text-white flex items-center justify-between">
+              <div>
+                <h2 className="text-base font-bold">Confirm Your Order</h2>
+                <p className="text-[11px] text-[#E5BC4A]">
+                  Please verify items, quantity, address, and payment before confirming.
+                </p>
+              </div>
+            </div>
+
+            <div className="p-5 overflow-y-auto space-y-4 text-xs">
+              <div className="rounded-xl bg-[#FAF8F4] border border-[#E5DEC9] p-3.5 space-y-1.5">
+                <div className="font-bold text-[#14271C]">Customer &amp; Delivery Address</div>
+                <div className="text-[#3C4B41]">
+                  <strong>{customerName}</strong> &middot; {phone}
+                </div>
+                <div className="text-[#4E5E53]">
+                  {address}, {city}
+                  {postalCode ? ` (${postalCode})` : ''}
+                </div>
+                <div className="text-[#0B4624] font-semibold">
+                  {deliveryMethod === 'express' ? 'Priority Express' : 'Standard Delivery'} &middot;{' '}
+                  ETA: {etaText}
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-[#E4E7E0] overflow-hidden">
+                <div className="px-3.5 py-2 bg-[#F5F8F5] border-b border-[#E4E7E0] font-bold text-[#14271C] flex justify-between">
+                  <span>Order Items ({totalUnits} units)</span>
+                  <span>Subtotal</span>
+                </div>
+                <div className="divide-y divide-[#F0EFE9] px-3.5">
+                  {items.map((item) => (
+                    <div key={item.id} className="py-2 flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="font-semibold text-[#15241B] truncate">{item.name}</div>
+                        <div className="text-[11px] text-[#617066]">
+                          Qty: {item.quantity} &times; {formatPKR(item.price)}
+                        </div>
+                      </div>
+                      <div className="font-bold text-[#0B4624] tabular-nums shrink-0">
+                        {formatPKR(item.price * item.quantity)}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+                <div className="bg-[#FAF8F4] px-3.5 py-2.5 border-t border-[#E4E7E0] space-y-1">
+                  {promoDiscount > 0 && (
+                    <div className="flex justify-between text-[#0B6633] font-semibold">
+                      <span>Promo ({appliedPromo})</span>
+                      <span>-{formatPKR(promoDiscount)}</span>
+                    </div>
+                  )}
+                  <div className="flex justify-between text-[#55645A]">
+                    <span>Delivery Fee</span>
+                    <span>{deliveryFee === 0 ? 'FREE' : formatPKR(deliveryFee)}</span>
+                  </div>
+                  <div className="flex justify-between text-sm font-bold text-[#0B4624] pt-1 border-t border-[#E4DFD3]">
+                    <span>Total Amount</span>
+                    <span>{formatPKR(total)}</span>
+                  </div>
+                </div>
+              </div>
+
+              <div
+                className={`rounded-xl p-3 border text-xs font-semibold ${
+                  paymentMethod === 'card' || paymentConfirmed
+                    ? 'bg-[#EAF6ED] border-[#C5E2CC] text-[#0B4E26]'
+                    : 'bg-[#FEF7E6] border-[#F0DCA7] text-[#7A5106]'
+                }`}
+              >
+                Payment Method: {getPaymentMethodLabel(paymentMethod)} &mdash;{' '}
+                {paymentMethod === 'card' || paymentConfirmed
+                  ? 'Marked as PAID'
+                  : paymentMethod === 'cod'
+                    ? `NOT PAID YET (Pay ${formatPKR(total)} Cash on Delivery)`
+                    : `Payment Pending (${formatPKR(total)})`}
+              </div>
+            </div>
+
+            <div className="p-4 border-t border-[#E4E7E0] bg-[#FAF8F4] flex gap-2.5">
+              <button
+                type="button"
+                disabled={submittingOrder}
+                onClick={() => setReviewModalOpen(false)}
+                className="px-4 py-2.5 rounded-lg border border-[#C9D2C8] bg-white hover:bg-[#F3EFE4] text-xs sm:text-sm font-semibold text-[#15241B] cursor-pointer"
+              >
+                Edit Order
+              </button>
+              <button
+                type="button"
+                disabled={submittingOrder}
+                onClick={handleConfirmPlaceOrder}
+                className="flex-1 py-2.5 px-4 rounded-lg bg-[#0B4624] hover:bg-[#125A31] disabled:opacity-60 text-white text-xs sm:text-sm font-bold cursor-pointer inline-flex items-center justify-center gap-2"
+              >
+                <CheckCircle2 className="w-4 h-4" />
+                {submittingOrder ? 'Placing Order...' : `Confirm & Place Order (${formatPKR(total)})`}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -781,13 +877,6 @@ interface OrdersPageProps {
   onNavigate: (page: PageRoute) => void;
 }
 
-const ORDER_STEPS: OrderRecord['status'][] = [
-  'Order Placed',
-  'Hakeem Verified & Packed',
-  'Dispatched via Courier',
-  'Delivered',
-];
-
 export function OrdersPage({
   orders,
   onSyncOrder,
@@ -798,28 +887,48 @@ export function OrdersPage({
   const [trackRef, setTrackRef] = useState('');
   const [trackPhone, setTrackPhone] = useState('');
   const [trackingLoading, setTrackingLoading] = useState(false);
+  const [refreshingAll, setRefreshingAll] = useState(false);
   const [trackError, setTrackError] = useState<string | null>(null);
+  const [expandedReceipts, setExpandedReceipts] = useState<Record<string, boolean>>({});
+
+  const syncAllOrdersFromServer = async () => {
+    if (orders.length === 0 || !onSyncOrder) return;
+    setRefreshingAll(true);
+    try {
+      await Promise.all(
+        orders.slice(0, 10).map(async (o) => {
+          try {
+            const res = await fetch(
+              `/api/orders/lookup?orderRef=${encodeURIComponent(o.orderRef)}&phone=${encodeURIComponent(o.phone)}`
+            );
+            if (!res.ok) return;
+            const fresh = (await res.json()) as OrderRecord;
+            if (
+              fresh.status !== o.status ||
+              fresh.paymentStatus !== o.paymentStatus ||
+              fresh.trackingLocation !== o.trackingLocation ||
+              fresh.trackingUpdatedAt !== o.trackingUpdatedAt
+            ) {
+              onSyncOrder(fresh);
+            }
+          } catch {
+            // ignore individual lookup errors
+          }
+        })
+      );
+    } finally {
+      setRefreshingAll(false);
+    }
+  };
 
   React.useEffect(() => {
     if (orders.length === 0 || !onSyncOrder) return;
-    let active = true;
-    orders.slice(0, 5).forEach(async (o) => {
-      try {
-        const res = await fetch(
-          `/api/orders/lookup?orderRef=${encodeURIComponent(o.orderRef)}&phone=${encodeURIComponent(o.phone)}`
-        );
-        if (!res.ok || !active) return;
-        const fresh = (await res.json()) as OrderRecord;
-        if (fresh.status !== o.status) {
-          onSyncOrder(fresh);
-        }
-      } catch {
-        // ignore background sync errors
-      }
-    });
-    return () => {
-      active = false;
-    };
+    syncAllOrdersFromServer();
+    if (orders.length > 0) {
+      setExpandedReceipts((prev) =>
+        Object.keys(prev).length === 0 ? { [orders[0].orderRef]: true } : prev
+      );
+    }
   }, [orders.length]);
 
   const handleServerTrack = async (e: React.FormEvent) => {
@@ -835,8 +944,10 @@ export function OrdersPage({
         setTrackError(data?.error || 'Order not found.');
         return;
       }
-      onSyncOrder?.(data as OrderRecord);
-      setLookupQuery((data as OrderRecord).orderRef);
+      const trackedOrder = data as OrderRecord;
+      onSyncOrder?.(trackedOrder);
+      setLookupQuery(trackedOrder.orderRef);
+      setExpandedReceipts((prev) => ({ ...prev, [trackedOrder.orderRef]: true }));
     } catch {
       setTrackError('Could not connect to server.');
     } finally {
@@ -866,23 +977,39 @@ export function OrdersPage({
       <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-10 space-y-6">
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
           <div>
-            <h1 className="font-serif-display text-2xl sm:text-3xl font-bold text-[#14271C]">
-              My Orders &amp; Shipment Tracking
-            </h1>
+            <AnimatedWordText
+              as="h1"
+              text="My Orders, Live Tracking & Receipts"
+              stagger={0.075}
+              className="font-serif-display text-2xl sm:text-3xl font-bold text-[#14271C]"
+            />
             <p className="text-xs sm:text-sm text-[#546459] mt-1">
-              Track parcel status, inspect receipts, or reorder your monthly Unani refills in one tap.
+              Check exact parcel progress, view or download your itemized receipt, and see payment Paid / Due status.
             </p>
           </div>
 
-          <div className="relative w-full md:w-72">
-            <Search className="w-4 h-4 text-[#6B7A6F] absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={lookupQuery}
-              onChange={(e) => setLookupQuery(e.target.value)}
-              placeholder="Search Order # (e.g. KM-...)"
-              className="w-full pl-9 pr-3 py-2 text-xs sm:text-sm bg-white border border-[#CFD8D0] rounded-lg focus:outline-none focus:border-[#0B4624]"
-            />
+          <div className="flex items-center gap-2 w-full md:w-auto">
+            {orders.length > 0 && (
+              <button
+                type="button"
+                onClick={syncAllOrdersFromServer}
+                disabled={refreshingAll}
+                className="px-3 py-2 rounded-lg border border-[#C6D2C7] bg-white hover:bg-[#EDF5EF] text-xs font-semibold text-[#0B4624] inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${refreshingAll ? 'animate-spin' : ''}`} />
+                <span>{refreshingAll ? 'Syncing...' : 'Refresh Live Status'}</span>
+              </button>
+            )}
+            <div className="relative flex-1 md:w-64">
+              <Search className="w-4 h-4 text-[#6B7A6F] absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={lookupQuery}
+                onChange={(e) => setLookupQuery(e.target.value)}
+                placeholder="Search Order # (e.g. KM-...)"
+                className="w-full pl-9 pr-3 py-2 text-xs sm:text-sm bg-white border border-[#CFD8D0] rounded-lg focus:outline-none focus:border-[#0B4624]"
+              />
+            </div>
           </div>
         </div>
 
@@ -915,7 +1042,7 @@ export function OrdersPage({
             disabled={trackingLoading}
             className="px-4 py-2 rounded-lg bg-[#0B4624] hover:bg-[#125A31] text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
           >
-            {trackingLoading ? 'Checking...' : 'Check Status'}
+            {trackingLoading ? 'Checking...' : 'Track & Open Receipt'}
           </button>
         </form>
         {trackError && (
@@ -934,7 +1061,7 @@ export function OrdersPage({
             </h2>
             <p className="text-xs sm:text-sm text-[#5E6D62] max-w-md mx-auto">
               {orders.length === 0
-                ? 'Once you place an order via Checkout or the Cart Drawer, your tracking reference and receipt will appear here.'
+                ? 'Once you confirm an order via Checkout or the Cart Drawer, its live tracking status and full receipt will appear here.'
                 : 'Check your Order ID or phone number and try again.'}
             </p>
             <button
@@ -948,7 +1075,11 @@ export function OrdersPage({
         ) : (
           <div className="space-y-5">
             {visibleOrders.map((order) => {
-              const currentStepIdx = Math.max(0, ORDER_STEPS.indexOf(order.status));
+              const paymentStatus = getOrderPaymentStatus(order);
+              const isPaid = paymentStatus === 'Paid';
+              const totalUnits = order.items.reduce((sum, i) => sum + i.quantity, 0);
+              const showReceipt = Boolean(expandedReceipts[order.orderRef]);
+
               return (
                 <div
                   key={order.orderRef}
@@ -965,86 +1096,89 @@ export function OrdersPage({
                         <div className="font-semibold text-[#14271C]">{order.createdAt}</div>
                       </div>
                       <div>
-                        <span className="text-[#5E6D62]">Destination</span>
-                        <div className="font-semibold text-[#14271C]">{order.city}</div>
+                        <span className="text-[#5E6D62]">Items Ordered</span>
+                        <div className="font-semibold text-[#14271C]">
+                          {order.items.length} products ({totalUnits} units)
+                        </div>
                       </div>
                       <div>
-                        <span className="text-[#5E6D62]">Total</span>
-                        <div className="font-bold text-[#0B4624] tabular-nums">
-                          {formatPKR(order.total)}
+                        <span className="text-[#5E6D62]">Payment</span>
+                        <div className="flex items-center gap-1.5 mt-0.5">
+                          <span className="font-bold text-[#0B4624] tabular-nums">
+                            {formatPKR(order.total)}
+                          </span>
+                          <span
+                            className={`px-2 py-0.5 rounded text-[10px] font-extrabold uppercase ${
+                              isPaid
+                                ? 'bg-[#0B4624] text-white'
+                                : 'bg-[#FEF3C7] text-[#92400E] border border-[#F59E0B]/40'
+                            }`}
+                          >
+                            {isPaid ? 'Paid' : 'Not Paid Yet'}
+                          </span>
                         </div>
                       </div>
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onReorderItems(
-                          order.items.map((i) => ({ productId: i.id, quantity: i.quantity }))
-                        )
-                      }
-                      className="px-3.5 py-2 rounded-lg bg-[#0B4624] hover:bg-[#125A31] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-                    >
-                      <RotateCcw className="w-3.5 h-3.5" />
-                      Reorder All
-                    </button>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setExpandedReceipts((prev) => ({
+                            ...prev,
+                            [order.orderRef]: !showReceipt,
+                          }))
+                        }
+                        className="px-3.5 py-2 rounded-lg border border-[#BBD0BE] bg-white hover:bg-[#EDF5EF] text-[#0B4624] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <FileText className="w-3.5 h-3.5" />
+                        <span>{showReceipt ? 'Hide Receipt' : 'View Full Receipt'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onReorderItems(
+                            order.items.map((i) => ({ productId: i.id, quantity: i.quantity }))
+                          )
+                        }
+                        className="px-3.5 py-2 rounded-lg bg-[#0B4624] hover:bg-[#125A31] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" />
+                        Reorder All
+                      </button>
+                    </div>
                   </div>
 
-                  <div className="p-5 space-y-5">
-                    {/* 4-Step Tracking Timeline */}
-                    <div>
-                      <div className="flex items-center justify-between text-xs font-semibold text-[#0B4624] mb-3">
-                        <span className="inline-flex items-center gap-1.5">
-                          <Clock className="w-3.5 h-3.5" />
-                          Status: {order.status}
-                        </span>
-                        <span className="text-[#5E6D62]">ETA: {order.estimatedDelivery}</span>
-                      </div>
-                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                        {ORDER_STEPS.map((stepName, idx) => {
-                          const done = idx <= currentStepIdx;
-                          return (
-                            <div
-                              key={stepName}
-                              className={`p-2.5 rounded-lg border text-[11px] font-semibold flex items-center gap-2 ${
-                                done
-                                  ? 'bg-[#EDF5EF] border-[#BBD9C1] text-[#0B4624]'
-                                  : 'bg-[#FAF9F6] border-[#ECE9E0] text-[#7D8A80]'
-                              }`}
-                            >
-                              <span
-                                className={`w-4 h-4 rounded-full text-[10px] flex items-center justify-center shrink-0 ${
-                                  done ? 'bg-[#0B4624] text-white' : 'bg-[#E2E6E0] text-[#66746A]'
-                                }`}
-                              >
-                                {idx + 1}
-                              </span>
-                              <span className="truncate">{stepName}</span>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </div>
+                  <div className="p-5 space-y-4">
+                    <OrderTrackingPipeline order={order} />
 
-                    {/* Items */}
-                    <div className="divide-y divide-[#F0EFE9] border-t border-[#F0EFE9] pt-2">
-                      {order.items.map((item) => (
-                        <div key={item.id} className="py-2.5 flex items-center justify-between gap-3 text-xs sm:text-sm">
-                          <div className="flex items-center gap-3 min-w-0">
-                            <div className="w-11 h-11 rounded-lg bg-[#FAF8F4] border border-[#ECEAE2] overflow-hidden shrink-0">
-                              <ProductVisual visual={item.visual} label={item.name} className="w-full h-full" />
+                    {showReceipt ? (
+                      <OfficialOrderReceiptCard order={order} />
+                    ) : (
+                      <div className="divide-y divide-[#F0EFE9] border-t border-[#F0EFE9] pt-2">
+                        {order.items.map((item, idx) => (
+                          <div
+                            key={`${item.id}-${idx}`}
+                            className="py-2.5 flex items-center justify-between gap-3 text-xs sm:text-sm"
+                          >
+                            <div className="flex items-center gap-3 min-w-0">
+                              <div className="w-11 h-11 rounded-lg bg-[#FAF8F4] border border-[#ECEAE2] overflow-hidden shrink-0">
+                                <ProductVisual visual={item.visual} label={item.name} className="w-full h-full" />
+                              </div>
+                              <div className="min-w-0">
+                                <div className="font-bold text-[#15241B] truncate">{item.name}</div>
+                                <div className="text-xs text-[#617066]">
+                                  Qty: {item.quantity} &times; {formatPKR(item.price)}
+                                </div>
+                              </div>
                             </div>
-                            <div className="min-w-0">
-                              <div className="font-bold text-[#15241B] truncate">{item.name}</div>
-                              <div className="text-xs text-[#617066]">Qty: {item.quantity}</div>
+                            <div className="font-bold text-[#143D26] tabular-nums shrink-0">
+                              {formatPKR(item.price * item.quantity)}
                             </div>
                           </div>
-                          <div className="font-bold text-[#143D26] tabular-nums shrink-0">
-                            {formatPKR(item.price * item.quantity)}
-                          </div>
-                        </div>
-                      ))}
-                    </div>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 </div>
               );
@@ -1094,9 +1228,12 @@ export function WishlistPage({
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-10">
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-6 border-b border-[#E3DFD5]">
           <div>
-            <h1 className="font-serif-display text-2xl sm:text-3xl font-bold text-[#14271C]">
-              Saved Herbal Wishlist ({savedProducts.length})
-            </h1>
+            <AnimatedWordText
+              as="h1"
+              text={`Saved Herbal Wishlist (${savedProducts.length})`}
+              stagger={0.075}
+              className="font-serif-display text-2xl sm:text-3xl font-bold text-[#14271C]"
+            />
             <p className="text-xs sm:text-sm text-[#546459] mt-1">
               Keep your preferred Unani remedies handy and move them to your cart anytime.
             </p>

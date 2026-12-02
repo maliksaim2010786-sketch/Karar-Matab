@@ -128,7 +128,7 @@ export const DEFAULT_STORE_SETTINGS: StoreSettings = {
   standardDeliveryFee: 200,
   expressDeliveryFee: 350,
   whatsappPhone: '+92 300 1234567',
-  gateEnabled: true,
+  gateEnabled: false,
   strictPrivateStorefront: false,
 };
 
@@ -168,6 +168,9 @@ export interface OrderRecord {
   deliveryFee: number;
   total: number;
   estimatedDelivery: string;
+  paymentStatus?: 'Paid' | 'Pending';
+  trackingLocation?: string;
+  trackingUpdatedAt?: string;
 }
 
 export interface CustomBasketPreset {
@@ -730,4 +733,47 @@ const DEFAULT_REVIEWS: ProductReview[] = [
 
 export function getProductReviews(_productId: string): ProductReview[] {
   return DEFAULT_REVIEWS;
+}
+
+export function getPaymentMethodLabel(method: OrderRecord['paymentMethod']): string {
+  switch (method) {
+    case 'cod':
+      return 'Cash on Delivery (COD)';
+    case 'wallet':
+      return 'JazzCash / EasyPaisa';
+    case 'bank':
+      return 'Bank Transfer (IBAN)';
+    case 'card':
+      return 'VISA / Mastercard';
+    default:
+      return 'Cash on Delivery';
+  }
+}
+
+export function getOrderPaymentStatus(
+  order: Pick<OrderRecord, 'paymentMethod' | 'paymentStatus'>
+): 'Paid' | 'Pending' {
+  if (order.paymentStatus === 'Paid' || order.paymentStatus === 'Pending') {
+    return order.paymentStatus;
+  }
+  return order.paymentMethod === 'card' ? 'Paid' : 'Pending';
+}
+
+export function getDefaultTrackingLocation(
+  status: OrderRecord['status'],
+  city: string
+): string {
+  const safeCity = city?.trim() || 'your city';
+  switch (status) {
+    case 'Order Placed':
+      return 'Received at Karar Matab Dispensary, Lahore';
+    case 'Hakeem Verified & Packed':
+      return 'Hakeem Quality Checked & Sealed at Karar Matab Pharmacy';
+    case 'Dispatched via Courier':
+      return `In Transit to ${safeCity} Distribution Hub`;
+    case 'Delivered':
+      return `Delivered to Customer in ${safeCity}`;
+    default:
+      return 'Karar Matab Dispensary, Lahore';
+  }
 }

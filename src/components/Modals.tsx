@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { motion } from 'motion/react';
 import {
   X,
   Plus,
@@ -23,10 +24,12 @@ import {
   OrderRecord,
   formatPKR,
   getCityDeliveryEstimate,
+  getPaymentMethodLabel,
   CATEGORIES,
 } from '../data/catalog';
 import { ProductVisual } from './ApothecaryArt';
 import { Heart, ExternalLink, Package } from 'lucide-react';
+import { OfficialOrderReceiptCard, OrderTrackingPipeline } from './OrderTrackingReceipt';
 
 export interface CartItem {
   id: string;
@@ -63,32 +66,43 @@ export function AddToCartControl({
 }: AddToCartControlProps) {
   if (qtyInCart <= 0) {
     return (
-      <button
+      <motion.button
         type="button"
         onClick={onAdd}
-        className={`w-full rounded-md bg-[#0B4624] hover:bg-[#125A31] active:scale-[0.98] text-white font-semibold transition-all cursor-pointer ${
+        whileHover={{ y: -1 }}
+        whileTap={{ scale: 0.93 }}
+        transition={{ type: 'spring', stiffness: 520, damping: 22 }}
+        className={`group relative overflow-hidden w-full rounded-md bg-[#0B4624] hover:bg-[#125A31] text-white font-semibold transition-colors cursor-pointer ${
           compact ? 'py-1 text-[11px]' : 'py-1.5 text-[11.5px]'
         } ${className}`}
       >
-        {label}
-      </button>
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-y-0 left-0 w-1/2 -translate-x-[130%] -skew-x-20 bg-gradient-to-r from-transparent via-[#E5BC4A]/35 to-transparent group-hover:translate-x-[260%] transition-transform duration-600"
+        />
+        <span className="relative z-10">{label}</span>
+      </motion.button>
     );
   }
 
   return (
-    <div
+    <motion.div
+      initial={{ scale: 0.9, opacity: 0.8 }}
+      animate={{ scale: 1, opacity: 1 }}
+      transition={{ type: 'spring', stiffness: 460, damping: 22 }}
       className={`w-full rounded-md bg-[#0B4624] text-white flex items-center justify-between overflow-hidden border border-[#146537] shadow-2xs ${
         compact ? 'h-[25px] text-[10.5px]' : 'h-[30px] text-[11px]'
       } ${className}`}
     >
-      <button
+      <motion.button
         type="button"
+        whileTap={{ scale: 0.82 }}
         onClick={onDecrement}
         aria-label="Decrease quantity in cart"
         className="px-2 h-full hover:bg-[#146537] active:bg-[#09361C] flex items-center justify-center transition-colors cursor-pointer"
       >
         <Minus className="w-3 h-3" />
-      </button>
+      </motion.button>
       <button
         type="button"
         onClick={onOpenCart}
@@ -98,31 +112,17 @@ export function AddToCartControl({
         <Check className="w-3 h-3 text-[#E5BC4A] shrink-0" />
         <span className="truncate">{qtyInCart} in Cart</span>
       </button>
-      <button
+      <motion.button
         type="button"
+        whileTap={{ scale: 0.82 }}
         onClick={onIncrement}
         aria-label="Increase quantity in cart"
         className="px-2 h-full hover:bg-[#146537] active:bg-[#09361C] flex items-center justify-center transition-colors cursor-pointer"
       >
         <Plus className="w-3 h-3" />
-      </button>
-    </div>
+      </motion.button>
+    </motion.div>
   );
-}
-
-/* ---------------- CART & CHECKOUT DRAWER ---------------- */
-interface ConfirmedOrderSnapshot {
-  orderRef: string;
-  customerName: string;
-  phone: string;
-  city: string;
-  address: string;
-  paymentMethod: 'cod' | 'card';
-  items: CartItem[];
-  subtotal: number;
-  discountAmount: number;
-  deliveryFee: number;
-  total: number;
 }
 
 interface CartDrawerProps {
@@ -158,18 +158,19 @@ export function CartDrawer({
   onGoToCheckout,
   onGoToOrders,
 }: CartDrawerProps) {
-  const [step, setStep] = useState<'cart' | 'checkout' | 'confirmed'>('cart');
+  const [step, setStep] = useState<'cart' | 'checkout' | 'confirm' | 'confirmed'>('cart');
   const [customerName, setCustomerName] = useState('');
   const [phone, setPhone] = useState('');
   const [city, setCity] = useState('');
   const [address, setAddress] = useState('');
-  const [paymentMethod, setPaymentMethod] = useState<'cod' | 'card'>('cod');
+  const [paymentMethod, setPaymentMethod] = useState<OrderRecord['paymentMethod']>('cod');
+  const [paymentConfirmed, setPaymentConfirmed] = useState(false);
   const [promoInput, setPromoInput] = useState('');
   const [appliedPromo, setAppliedPromo] = useState<string | null>(null);
   const [promoError, setPromoError] = useState<string | null>(null);
   const [orderSubmitting, setOrderSubmitting] = useState(false);
   const [orderError, setOrderError] = useState<string | null>(null);
-  const [confirmedSnapshot, setConfirmedSnapshot] = useState<ConfirmedOrderSnapshot | null>(null);
+  const [confirmedOrder, setConfirmedOrder] = useState<OrderRecord | null>(null);
   const [copiedWa, setCopiedWa] = useState(false);
 
   if (!open) return null;
@@ -245,8 +246,13 @@ export function CartDrawer({
     setTimeout(() => setCopiedWa(false), 2000);
   };
 
-  const handlePlaceOrder = async (e: React.FormEvent) => {
+  const handleReviewOrder = (e: React.FormEvent) => {
     e.preventDefault();
+    setOrderError(null);
+    setStep('confirm');
+  };
+
+  const handleConfirmPlaceOrder = async () => {
     setOrderError(null);
     setOrderSubmitting(true);
     try {
@@ -257,6 +263,7 @@ export function CartDrawer({
         address: address.trim(),
         deliveryMethod: 'standard',
         paymentMethod,
+        paymentConfirmed: paymentMethod === 'card' ? true : paymentConfirmed,
         discountAmount: promoDiscount,
         items: items.map((item) => ({
           id: item.id,
@@ -275,31 +282,22 @@ export function CartDrawer({
       const created = await res.json();
       if (!res.ok) {
         setOrderError(created?.error || 'Could not place order. Please check your details.');
+        setStep('checkout');
         setOrderSubmitting(false);
         return;
       }
 
-      const snapshot: ConfirmedOrderSnapshot = {
-        orderRef: created.orderRef,
-        customerName: created.customerName,
-        phone: created.phone,
-        city: created.city,
-        address: created.address,
-        paymentMethod,
-        items: [...items],
-        subtotal: created.subtotal,
-        discountAmount: created.discountAmount,
-        deliveryFee: created.deliveryFee,
-        total: created.total,
-      };
-      setConfirmedSnapshot(snapshot);
-      onRecordOrder?.(created as OrderRecord);
+      const orderRecord = created as OrderRecord;
+      setConfirmedOrder(orderRecord);
+      onRecordOrder?.(orderRecord);
       setStep('confirmed');
       setAppliedPromo(null);
       setPromoInput('');
+      setPaymentConfirmed(false);
       onClearCart();
     } catch {
       setOrderError('Unable to reach server. Please try again.');
+      setStep('checkout');
     } finally {
       setOrderSubmitting(false);
     }
@@ -329,7 +327,8 @@ export function CartDrawer({
               <h2 className="text-base sm:text-lg font-bold leading-tight">
                 {step === 'cart' && `Your Herbal Cart (${totalUnits})`}
                 {step === 'checkout' && 'Delivery & Payment'}
-                {step === 'confirmed' && 'Order Confirmed'}
+                {step === 'confirm' && 'Confirm Your Order'}
+                {step === 'confirmed' && 'Order Confirmed & Receipt'}
               </h2>
               {step === 'cart' && productSavings + promoDiscount > 0 && (
                 <p className="text-[11px] text-[#E5BC4A] font-medium">
@@ -388,72 +387,23 @@ export function CartDrawer({
 
         {/* Drawer Body */}
         <div className="flex-1 overflow-y-auto p-5">
-          {step === 'confirmed' && confirmedSnapshot ? (
-            <div className="py-4 space-y-4">
+          {step === 'confirmed' && confirmedOrder ? (
+            <div className="py-2 space-y-4">
               <div className="text-center space-y-2">
-                <div className="w-14 h-14 mx-auto rounded-full bg-[#E5F2E8] text-[#0B4624] flex items-center justify-center">
-                  <CheckCircle2 className="w-8 h-8" />
+                <div className="w-12 h-12 mx-auto rounded-full bg-[#E5F2E8] text-[#0B4624] flex items-center justify-center">
+                  <CheckCircle2 className="w-7 h-7" />
                 </div>
-                <h3 className="text-xl font-bold text-[#15241B]">
-                  Order #{confirmedSnapshot.orderRef} Confirmed
+                <h3 className="text-lg font-bold text-[#15241B]">
+                  Order #{confirmedOrder.orderRef} Confirmed
                 </h3>
-                <p className="text-xs sm:text-sm text-[#4A5A50] leading-relaxed">
-                  JazakAllah Khair, <strong>{confirmedSnapshot.customerName || 'Valued Customer'}</strong>. Your pure Unani remedies are being packed for dispatch to{' '}
-                  <strong>{confirmedSnapshot.city || 'your address'}</strong>.
+                <p className="text-xs text-[#4A5A50] leading-relaxed">
+                  JazakAllah Khair, <strong>{confirmedOrder.customerName}</strong>. Below is your live order location &amp; official receipt.
                 </p>
               </div>
 
-              <div className="bg-[#FAF8F4] border border-[#E5DEC9] rounded-xl p-4 text-xs text-[#3C4B41] space-y-2">
-                <div className="font-bold text-[#14271C] pb-1.5 border-b border-[#E5DEC9]">
-                  Order Receipt
-                </div>
-                {confirmedSnapshot.items.map((item) => (
-                  <div key={item.id} className="flex justify-between gap-2">
-                    <span className="truncate">
-                      {item.name} &times; {item.quantity}
-                    </span>
-                    <span className="font-semibold tabular-nums shrink-0">
-                      {formatPKR(item.price * item.quantity)}
-                    </span>
-                  </div>
-                ))}
-                <div className="pt-2 border-t border-[#E5DEC9] space-y-1">
-                  {confirmedSnapshot.discountAmount > 0 && (
-                    <div className="flex justify-between text-[#0B6633] font-semibold">
-                      <span>Promo Discount</span>
-                      <span>-{formatPKR(confirmedSnapshot.discountAmount)}</span>
-                    </div>
-                  )}
-                  <div className="flex justify-between">
-                    <span>Delivery</span>
-                    <span>
-                      {confirmedSnapshot.deliveryFee === 0
-                        ? 'FREE'
-                        : formatPKR(confirmedSnapshot.deliveryFee)}
-                    </span>
-                  </div>
-                  <div className="flex justify-between text-sm font-bold text-[#113A24]">
-                    <span>Total Payable</span>
-                    <span>{formatPKR(confirmedSnapshot.total)}</span>
-                  </div>
-                </div>
-                <div className="pt-2 border-t border-[#E5DEC9] space-y-1 text-[11px] text-[#55645A]">
-                  <div>
-                    Payment:{' '}
-                    <strong>
-                      {confirmedSnapshot.paymentMethod === 'cod'
-                        ? 'Cash on Delivery (COD)'
-                        : 'Card Payment'}
-                    </strong>
-                  </div>
-                  <div>
-                    Phone: <strong>{confirmedSnapshot.phone}</strong>
-                  </div>
-                  <div>
-                    Address: <strong>{confirmedSnapshot.address}</strong>
-                  </div>
-                </div>
-              </div>
+              <OrderTrackingPipeline order={confirmedOrder} compact />
+
+              <OfficialOrderReceiptCard order={confirmedOrder} compact />
 
               <div className="flex gap-2.5">
                 {onGoToOrders && (
@@ -466,7 +416,7 @@ export function CartDrawer({
                     className="flex-1 py-3 rounded-lg border border-[#0B4624] text-[#0B4624] text-xs sm:text-sm font-semibold hover:bg-[#EDF5EF] transition-colors inline-flex items-center justify-center gap-1.5 cursor-pointer"
                   >
                     <Package className="w-4 h-4" />
-                    Track Order
+                    Track Order Live
                   </button>
                 )}
                 <button
@@ -724,8 +674,66 @@ export function CartDrawer({
                 </a>
               </div>
             </div>
+          ) : step === 'confirm' ? (
+            <div className="space-y-4 text-xs">
+              <div className="p-3.5 rounded-xl bg-[#FAF8F4] border border-[#E5DEC9] space-y-1">
+                <div className="font-bold text-[#14271C]">Verify Customer &amp; Delivery Address</div>
+                <div className="text-[#3C4B41]">
+                  <strong>{customerName}</strong> &middot; {phone}
+                </div>
+                <div className="text-[#4E5E53]">
+                  {address}, {city}
+                </div>
+                <div className="text-[#0B4624] font-semibold">
+                  ETA: {getCityDeliveryEstimate(city)}
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-[#E4E7E1] overflow-hidden">
+                <div className="px-3.5 py-2 bg-[#F5F8F5] border-b border-[#E4E7E1] font-bold text-[#14271C] flex justify-between">
+                  <span>Ordered Items ({totalUnits} units)</span>
+                  <span>Line Total</span>
+                </div>
+                <div className="divide-y divide-[#F0EFE9] px-3.5">
+                  {items.map((item) => (
+                    <div key={item.id} className="py-2 flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="font-semibold text-[#15241B] truncate">{item.name}</div>
+                        <div className="text-[11px] text-[#617066]">
+                          Qty: {item.quantity} &times; {formatPKR(item.price)}
+                        </div>
+                      </div>
+                      <div className="font-bold text-[#0B4624] tabular-nums shrink-0">
+                        {formatPKR(item.price * item.quantity)}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div
+                className={`p-3 rounded-xl border font-semibold ${
+                  paymentMethod === 'card' || paymentConfirmed
+                    ? 'bg-[#EAF6ED] border-[#C5E2CC] text-[#0B4E26]'
+                    : 'bg-[#FEF7E6] border-[#F0DCA7] text-[#7A5106]'
+                }`}
+              >
+                Payment: {getPaymentMethodLabel(paymentMethod)} &mdash;{' '}
+                {paymentMethod === 'card' || paymentConfirmed
+                  ? `PAID (${formatPKR(total)})`
+                  : paymentMethod === 'cod'
+                    ? `NOT PAID YET (Pay ${formatPKR(total)} Cash on Delivery)`
+                    : `Pending Payment (${formatPKR(total)})`}
+              </div>
+
+              {orderError && (
+                <div className="p-3 rounded-lg bg-[#FDF0EE] border border-[#F2C6BE] text-xs font-semibold text-[#B92B1D]">
+                  {orderError}
+                </div>
+              )}
+            </div>
           ) : (
-            <form id="checkout-form" onSubmit={handlePlaceOrder} className="space-y-4">
+            <form id="checkout-form" onSubmit={handleReviewOrder} className="space-y-4">
               <div>
                 <label className="block text-xs font-semibold text-[#2A3B30] mb-1">Full Name</label>
                 <input
@@ -776,30 +784,38 @@ export function CartDrawer({
               </div>
               <div>
                 <span className="block text-xs font-semibold text-[#2A3B30] mb-2">Payment Method</span>
-                <div className="grid grid-cols-2 gap-2.5">
-                  <button
-                    type="button"
-                    onClick={() => setPaymentMethod('cod')}
-                    className={`py-2.5 px-3 text-xs font-semibold rounded-lg border transition-colors cursor-pointer ${
-                      paymentMethod === 'cod'
-                        ? 'border-[#0B4624] bg-[#EBF3ED] text-[#143D26]'
-                        : 'border-[#D4DBD3] text-[#4E5E53]'
-                    }`}
-                  >
-                    Cash on Delivery
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setPaymentMethod('card')}
-                    className={`py-2.5 px-3 text-xs font-semibold rounded-lg border transition-colors cursor-pointer ${
-                      paymentMethod === 'card'
-                        ? 'border-[#0B4624] bg-[#EBF3ED] text-[#143D26]'
-                        : 'border-[#D4DBD3] text-[#4E5E53]'
-                    }`}
-                  >
-                    VISA / Mastercard
-                  </button>
+                <div className="grid grid-cols-2 gap-2">
+                  {[
+                    { id: 'cod' as const, label: 'Cash on Delivery' },
+                    { id: 'wallet' as const, label: 'JazzCash / EasyPaisa' },
+                    { id: 'bank' as const, label: 'Bank Transfer' },
+                    { id: 'card' as const, label: 'VISA / Mastercard' },
+                  ].map((pm) => (
+                    <button
+                      key={pm.id}
+                      type="button"
+                      onClick={() => setPaymentMethod(pm.id)}
+                      className={`py-2 px-2.5 text-xs font-semibold rounded-lg border transition-colors cursor-pointer ${
+                        paymentMethod === pm.id
+                          ? 'border-[#0B4624] bg-[#EBF3ED] text-[#143D26]'
+                          : 'border-[#D4DBD3] text-[#4E5E53]'
+                      }`}
+                    >
+                      {pm.label}
+                    </button>
+                  ))}
                 </div>
+                {(paymentMethod === 'wallet' || paymentMethod === 'bank') && (
+                  <label className="mt-2.5 flex items-center gap-2 text-xs font-semibold text-[#14271C] bg-[#FAF8F4] border border-[#E5DEC9] rounded-lg p-2.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={paymentConfirmed}
+                      onChange={(e) => setPaymentConfirmed(e.target.checked)}
+                      className="w-4 h-4 accent-[#0B4624] rounded cursor-pointer"
+                    />
+                    <span>I have already sent the payment</span>
+                  </label>
+                )}
               </div>
               {orderError && (
                 <div className="p-3 rounded-lg bg-[#FDF0EE] border border-[#F2C6BE] text-xs font-semibold text-[#B92B1D]">
@@ -867,6 +883,26 @@ export function CartDrawer({
                   <span>Express Drawer COD Checkout</span>
                 </button>
               </div>
+            ) : step === 'confirm' ? (
+              <div className="flex gap-2.5">
+                <button
+                  type="button"
+                  disabled={orderSubmitting}
+                  onClick={() => setStep('checkout')}
+                  className="px-4 py-3 rounded-lg border border-[#C9D2C8] text-xs sm:text-sm font-semibold text-[#15241B] hover:bg-white cursor-pointer"
+                >
+                  Edit Details
+                </button>
+                <button
+                  type="button"
+                  disabled={orderSubmitting}
+                  onClick={handleConfirmPlaceOrder}
+                  className="flex-1 py-3 rounded-lg bg-[#0B4624] hover:bg-[#125A31] disabled:opacity-60 text-white text-xs sm:text-sm font-bold transition-colors cursor-pointer inline-flex items-center justify-center gap-1.5"
+                >
+                  <CheckCircle2 className="w-4 h-4" />
+                  {orderSubmitting ? 'Placing Order...' : `Confirm & Place Order · ${formatPKR(total)}`}
+                </button>
+              </div>
             ) : (
               <div className="flex gap-2.5">
                 <button
@@ -879,10 +915,9 @@ export function CartDrawer({
                 <button
                   type="submit"
                   form="checkout-form"
-                  disabled={orderSubmitting}
-                  className="flex-1 py-3 rounded-lg bg-[#0B4624] hover:bg-[#125A31] disabled:opacity-60 text-white text-sm font-semibold transition-colors cursor-pointer"
+                  className="flex-1 py-3 rounded-lg bg-[#0B4624] hover:bg-[#125A31] text-white text-sm font-semibold transition-colors cursor-pointer"
                 >
-                  {orderSubmitting ? 'Confirming...' : `Confirm Order · ${formatPKR(total)}`}
+                  Review &amp; Confirm &middot; {formatPKR(total)}
                 </button>
               </div>
             )}

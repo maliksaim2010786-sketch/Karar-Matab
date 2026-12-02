@@ -36,9 +36,11 @@ import {
   getCityDeliveryEstimate,
   getProductReviews,
 } from '../data/catalog';
+import { motion } from 'motion/react';
 import { ProductVisual } from './ApothecaryArt';
 import { AddToCartControl, CartItem } from './Modals';
 import { PageRoute } from './Header';
+import { AnimatedWordText } from './StoreAnimations';
 
 interface BreadcrumbProps {
   items: { label: string; onClick?: () => void }[];
@@ -145,9 +147,12 @@ export function RemediesPage({
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-10">
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-6 border-b border-[#E3DFD5]">
           <div>
-            <h1 className="font-serif-display text-3xl sm:text-4xl font-bold text-[#14271C]">
-              Pure Unani Herbal Remedies
-            </h1>
+            <AnimatedWordText
+              as="h1"
+              text="Pure Unani Herbal Remedies"
+              stagger={0.075}
+              className="font-serif-display text-3xl sm:text-4xl font-bold text-[#14271C]"
+            />
             <p className="text-sm text-[#546459] mt-1">
               Browse classical Majoon, Qurs, Arq, and Roghaniat formulations prepared under Hakeem supervision.
             </p>
@@ -452,9 +457,12 @@ export function HerbsPage({
       <div className="bg-[#113A24] text-white py-10">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
           <div className="lg:col-span-7 space-y-3">
-            <h1 className="font-serif-display text-3xl sm:text-4xl font-bold">
-              Pure Sun-Dried Jari Bootiyan &amp; Bulk 500g Packs
-            </h1>
+            <AnimatedWordText
+              as="h1"
+              text="Pure Sun-Dried Jari Bootiyan & Bulk 500g Packs"
+              stagger={0.07}
+              className="font-serif-display text-3xl sm:text-4xl font-bold"
+            />
             <p className="text-sm sm:text-base text-[#D6E5D9] max-w-2xl">
               Single-origin botanicals—Nagori Asgandh, pure Kalonji, shade-dried Moringa, and triple-sifted Ispaghul—cleaned without bleaching or preservatives.
             </p>
@@ -592,9 +600,12 @@ export function CustomBasketsPage({
 
       <div className="bg-[#C6D9C7] py-8 border-b border-[#B1C8B2]">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <h1 className="font-serif-display text-3xl sm:text-4xl font-bold text-[#132A1D] text-center">
-            Build Your Custom Herbal Basket — Pick Any 3 &amp; Save 30%
-          </h1>
+          <AnimatedWordText
+            as="h1"
+            text="Build Your Custom Herbal Basket — Pick Any 3 & Save 30%"
+            stagger={0.06}
+            className="font-serif-display text-3xl sm:text-4xl font-bold text-[#132A1D] text-center"
+          />
           <div className="grid grid-cols-1 md:grid-cols-3 gap-5 mt-6">
             {presets.map((preset) => {
               const isCurrent = selectedPreset.id === preset.id;
@@ -762,16 +773,25 @@ export function ComboDealsPage({
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-10">
         <div>
-          <h1 className="font-serif-display text-3xl sm:text-4xl font-bold text-[#14271C]">
-            Combo Deals &amp; SuperDeals
-          </h1>
+          <AnimatedWordText
+            as="h1"
+            text="Combo Deals & SuperDeals"
+            stagger={0.08}
+            className="font-serif-display text-3xl sm:text-4xl font-bold text-[#14271C]"
+          />
           <p className="text-sm text-[#546459] mt-1">
             Save up to 50% on Unani therapy bundles and bestselling flash offers.
           </p>
         </div>
 
         <section>
-          <h2 className="text-xl font-bold text-[#14271C] mb-4">Bundle Deals — Rs. 1,499</h2>
+          <AnimatedWordText
+            as="h2"
+            text="Bundle Deals — Rs. 1,499"
+            triggerOnView
+            stagger={0.075}
+            className="text-xl font-bold text-[#14271C] mb-4"
+          />
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
             {bundles.map((item) => (
               <div
@@ -822,7 +842,13 @@ export function ComboDealsPage({
         </section>
 
         <section>
-          <h2 className="text-xl font-bold text-[#14271C] mb-4">Flash SuperDeals</h2>
+          <AnimatedWordText
+            as="h2"
+            text="Flash SuperDeals"
+            triggerOnView
+            stagger={0.08}
+            className="text-xl font-bold text-[#14271C] mb-4"
+          />
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
             {superDeals.map((item) => (
               <div
@@ -939,9 +965,12 @@ export function HakeemConsultPage({
               <Stethoscope className="w-5 h-5" />
             </div>
             <div>
-              <h1 className="font-serif-display text-2xl sm:text-3xl font-bold text-[#14271C]">
-                Free 24H Hakeem Consultation
-              </h1>
+              <AnimatedWordText
+                as="h1"
+                text="Free 24H Hakeem Consultation"
+                stagger={0.08}
+                className="font-serif-display text-2xl sm:text-3xl font-bold text-[#14271C]"
+              />
               <p className="text-xs text-[#5D6D62]">
                 Private Unani Tibb guidance from qualified Matab practitioners
               </p>
@@ -1146,9 +1175,13 @@ export function BlogPage({
           <div className="text-xs font-semibold text-[#5E6D63]">
             {article.category} &middot; {article.readTime}
           </div>
-          <h1 className="font-serif-display text-2xl sm:text-3xl font-bold text-[#14271C] leading-snug">
-            {article.title}
-          </h1>
+          <AnimatedWordText
+            key={article.id}
+            as="h1"
+            text={article.title}
+            stagger={0.065}
+            className="font-serif-display text-2xl sm:text-3xl font-bold text-[#14271C] leading-snug"
+          />
           <div className="space-y-4 text-sm sm:text-base text-[#39483E] leading-relaxed">
             {article.body.map((para, i) => (
               <p key={i}>{para}</p>
@@ -1368,9 +1401,13 @@ export function ProductDetailPage({
                 <span className="text-[#0B6633] font-bold">In Stock · Ships in 24h</span>
               </div>
 
-              <h1 className="font-serif-display text-2xl sm:text-3xl font-bold text-[#14271C]">
-                {product.name}
-              </h1>
+              <AnimatedWordText
+                key={product.id}
+                as="h1"
+                text={product.name}
+                stagger={0.07}
+                className="font-serif-display text-2xl sm:text-3xl font-bold text-[#14271C]"
+              />
 
               <div className="flex items-center gap-3 text-xs">
                 <button
@@ -1803,14 +1840,22 @@ export function AboutSupportPage({ onNavigate }: AboutSupportPageProps) {
       />
 
       <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-8">
-        <div className="bg-white rounded-2xl border border-[#E4E7E0] p-6 sm:p-8 space-y-3">
-          <h1 className="font-serif-display text-3xl font-bold text-[#14271C]">
-            About Karar Matab Dispensary
-          </h1>
+        <motion.div
+          initial={{ opacity: 0, y: 16 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.45 }}
+          className="bg-white rounded-2xl border border-[#E4E7E0] p-6 sm:p-8 space-y-3"
+        >
+          <AnimatedWordText
+            as="h1"
+            text="About Karar Matab Dispensary"
+            stagger={0.08}
+            className="font-serif-display text-3xl font-bold text-[#14271C]"
+          />
           <p className="text-sm text-[#3F4E44] leading-relaxed">
             Karar Matab brings centuries-old Unani Hikmat into clean, lab-verified household formulations. From targeted piles and gut comfort tablets to cold-pressed pain oils and Himalayan Shilajit, every batch is crafted for purity and gentle daily relief.
           </p>
-        </div>
+        </motion.div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           <div className="bg-white rounded-2xl border border-[#E4E7E0] p-6 space-y-3">

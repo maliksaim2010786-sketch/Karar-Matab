@@ -13,6 +13,7 @@ import {
   DEFAULT_HERO_SLIDES,
   DEFAULT_STORE_SETTINGS,
   getCityDeliveryEstimate,
+  getDefaultTrackingLocation,
 } from './src/data/catalog.ts';
 import type {
   BlogArticle,
@@ -453,6 +454,9 @@ async function createExpressApp(): Promise<express.Express> {
           ? 0
           : store.settings.standardDeliveryFee;
 
+    const paymentConfirmed = Boolean(req.body?.paymentConfirmed);
+    const paymentStatus: 'Paid' | 'Pending' =
+      paymentMethod === 'card' || paymentConfirmed ? 'Paid' : 'Pending';
     const orderRef = `KM-${Math.floor(1040 + Math.random() * 8900)}`;
     const newOrder: OrderRecord = {
       orderRef,
@@ -470,6 +474,9 @@ async function createExpressApp(): Promise<express.Express> {
       address,
       deliveryMethod,
       paymentMethod,
+      paymentStatus,
+      trackingLocation: getDefaultTrackingLocation('Order Placed', city),
+      trackingUpdatedAt: new Date().toISOString(),
       notes: notes || undefined,
       items: sanitizedItems,
       subtotal,
@@ -861,17 +868,55 @@ async function createExpressApp(): Promise<express.Express> {
 
   app.patch('/api/admin/orders/:orderRef', requireAdmin, (req, res) => {
     const orderRef = sanitizeText(req.params.orderRef, 40);
-    const status = req.body?.status as OrderRecord['status'];
-    if (!VALID_ORDER_STATUSES.includes(status)) {
-      res.status(400).json({ error: 'Invalid order status.' });
-      return;
-    }
     const order = store.orders.find((o) => o.orderRef === orderRef);
     if (!order) {
       res.status(404).json({ error: 'Order not found.' });
       return;
     }
-    order.status = status;
+
+    const rawStatus = req.body?.status as OrderRecord['status'] | undefined;
+    const rawPaymentStatus = req.body?.paymentStatus as 'Paid' | 'Pending' | undefined;
+    const hasTrackingLocation = typeof req.body?.trackingLocation === 'string';
+    const nextTrackingLocation = hasTrackingLocation
+      ? sanitizeText(req.body.trackingLocation, 160)
+      : '';
+
+    if (rawStatus !== undefined && !VALID_ORDER_STATUSES.includes(rawStatus)) {
+      res.status(400).json({ error: 'Invalid order status.' });
+      return;
+    }
+    if (
+      rawPaymentStatus !== undefined &&
+      rawPaymentStatus !== 'Paid' &&
+      rawPaymentStatus !== 'Pending'
+    ) {
+      res.status(400).json({ error: 'Invalid payment status.' });
+      return;
+    }
+    if (
+      rawStatus === undefined &&
+      rawPaymentStatus === undefined &&
+      !hasTrackingLocation
+    ) {
+      res.status(400).json({ error: 'No valid order updates provided.' });
+      return;
+    }
+
+    if (rawStatus !== undefined) {
+      order.status = rawStatus;
+      if (!hasTrackingLocation) {
+        order.trackingLocation = getDefaultTrackingLocation(rawStatus, order.city);
+      }
+    }
+    if (hasTrackingLocation) {
+      order.trackingLocation =
+        nextTrackingLocation || getDefaultTrackingLocation(order.status, order.city);
+    }
+    if (rawPaymentStatus !== undefined) {
+      order.paymentStatus = rawPaymentStatus;
+    }
+    order.trackingUpdatedAt = new Date().toISOString();
+
     saveStore(store);
     res.json({ order });
   });
