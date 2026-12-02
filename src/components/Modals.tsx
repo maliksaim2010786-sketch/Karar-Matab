@@ -403,8 +403,6 @@ export function CartDrawer({
 
               <OrderTrackingPipeline order={confirmedOrder} compact />
 
-              <OfficialOrderReceiptCard order={confirmedOrder} compact />
-
               <div className="flex gap-2.5">
                 {onGoToOrders && (
                   <button
