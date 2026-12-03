@@ -17,6 +17,7 @@ interface AnimatedWordTextProps {
   ready?: boolean;
   highlightWords?: string[];
   highlightClassName?: string;
+  splitBy?: 'word' | 'letter';
 }
 
 export function AnimatedWordText({
@@ -24,19 +25,25 @@ export function AnimatedWordText({
   className = '',
   as = 'span',
   delay = 0,
-  stagger = 0.085,
+  stagger,
   triggerOnView = false,
   ready = true,
   highlightWords = [],
-  highlightClassName = 'text-[#E5BC4A]',
+  highlightClassName = 'text-[#E5BC4A] font-extrabold',
+  splitBy = 'letter',
 }: AnimatedWordTextProps) {
   const lines = text.split('\n');
-  let globalWordIdx = 0;
+  let globalItemIdx = 0;
 
   const MotionTag = motion[as];
   const normalizedHighlights = new Set(
     highlightWords.map((w) => w.trim().toLowerCase()).filter(Boolean)
   );
+
+  const effectiveStagger =
+    splitBy === 'letter'
+      ? (stagger !== undefined ? (stagger > 0.05 ? 0.022 : stagger) : 0.022)
+      : (stagger ?? 0.075);
 
   return (
     <MotionTag className={className}>
@@ -45,34 +52,83 @@ export function AnimatedWordText({
         return (
           <React.Fragment key={`line-${lineIdx}`}>
             {words.map((word, wIdx) => {
-              const currentIdx = globalWordIdx++;
               const isHighlighted = normalizedHighlights.has(
                 word.toLowerCase().replace(/[^a-z0-9%'-]/gi, '')
               );
+
+              if (splitBy === 'letter') {
+                const chars = word.split('');
+                return (
+                  <React.Fragment key={`w-${lineIdx}-${wIdx}`}>
+                    <span className="inline-block whitespace-nowrap">
+                      {chars.map((char, cIdx) => {
+                        const currentIdx = globalItemIdx++;
+                        return (
+                          <span
+                            key={`char-${lineIdx}-${wIdx}-${cIdx}`}
+                            className="inline-block overflow-hidden align-bottom pb-0.5"
+                          >
+                            <motion.span
+                              className={`inline-block will-change-transform origin-bottom ${
+                                isHighlighted ? highlightClassName : ''
+                              }`}
+                              initial={{ opacity: 0, y: '0.62em', scale: 0.8, filter: 'blur(3px)' }}
+                              {...(triggerOnView
+                                ? {
+                                    whileInView: ready
+                                      ? { opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' }
+                                      : { opacity: 0, y: '0.62em', scale: 0.8, filter: 'blur(3px)' },
+                                    viewport: { once: true, amount: 0.15 },
+                                  }
+                                : {
+                                    animate: ready
+                                      ? { opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' }
+                                      : { opacity: 0, y: '0.62em', scale: 0.8, filter: 'blur(3px)' },
+                                  })}
+                              transition={{
+                                type: 'spring',
+                                stiffness: 520,
+                                damping: 24,
+                                delay: delay + currentIdx * effectiveStagger,
+                              }}
+                            >
+                              {char}
+                            </motion.span>
+                          </span>
+                        );
+                      })}
+                    </span>
+                    {wIdx < words.length - 1 ? ' ' : ''}
+                  </React.Fragment>
+                );
+              }
+
+              const currentIdx = globalItemIdx++;
               return (
                 <React.Fragment key={`w-${lineIdx}-${wIdx}`}>
-                  <span className="inline-block overflow-hidden align-bottom">
+                  <span className="inline-block overflow-hidden align-bottom pb-1">
                     <motion.span
-                      className={`inline-block will-change-transform ${
+                      className={`inline-block will-change-transform origin-bottom ${
                         isHighlighted ? highlightClassName : ''
                       }`}
-                      initial={{ opacity: 0, y: '0.55em', filter: 'blur(3px)' }}
+                      initial={{ opacity: 0, y: '0.7em', scale: 0.9, filter: 'blur(4px)' }}
                       {...(triggerOnView
                         ? {
                             whileInView: ready
-                              ? { opacity: 1, y: 0, filter: 'blur(0px)' }
-                              : { opacity: 0, y: '0.55em', filter: 'blur(3px)' },
-                            viewport: { once: true, amount: 0.25 },
+                              ? { opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' }
+                              : { opacity: 0, y: '0.7em', scale: 0.9, filter: 'blur(4px)' },
+                            viewport: { once: true, amount: 0.2 },
                           }
                         : {
                             animate: ready
-                              ? { opacity: 1, y: 0, filter: 'blur(0px)' }
-                              : { opacity: 0, y: '0.55em', filter: 'blur(3px)' },
+                              ? { opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' }
+                              : { opacity: 0, y: '0.7em', scale: 0.9, filter: 'blur(4px)' },
                           })}
                       transition={{
-                        duration: 0.48,
-                        delay: delay + currentIdx * stagger,
-                        ease: [0.16, 1, 0.3, 1],
+                        type: 'spring',
+                        stiffness: 480,
+                        damping: 24,
+                        delay: delay + currentIdx * effectiveStagger,
                       }}
                     >
                       {word}
@@ -87,6 +143,62 @@ export function AnimatedWordText({
         );
       })}
     </MotionTag>
+  );
+}
+
+export function AnimatedLetterText(props: Omit<AnimatedWordTextProps, 'splitBy'>) {
+  return <AnimatedWordText {...props} splitBy="letter" />;
+}
+
+export function ScrollRevealSection({
+  children,
+  className = '',
+  delay = 0,
+}: {
+  children: React.ReactNode;
+  className?: string;
+  delay?: number;
+}) {
+  return (
+    <motion.section
+      initial={{ opacity: 0, y: 28 }}
+      whileInView={{ opacity: 1, y: 0 }}
+      viewport={{ once: true, amount: 0.12 }}
+      transition={{ duration: 0.6, delay, ease: [0.16, 1, 0.3, 1] }}
+      className={className}
+    >
+      {children}
+    </motion.section>
+  );
+}
+
+export function MotionCardWrapper({
+  children,
+  className = '',
+  delay = 0,
+  hoverLift = true,
+}: {
+  children: React.ReactNode;
+  className?: string;
+  delay?: number;
+  hoverLift?: boolean;
+}) {
+  return (
+    <motion.div
+      initial={{ opacity: 0, y: 20, scale: 0.96 }}
+      whileInView={{ opacity: 1, y: 0, scale: 1 }}
+      viewport={{ once: true, amount: 0.15 }}
+      whileHover={hoverLift ? { y: -5, scale: 1.01 } : undefined}
+      whileTap={{ scale: 0.98 }}
+      transition={{
+        duration: 0.45,
+        delay,
+        ease: [0.16, 1, 0.3, 1],
+      }}
+      className={className}
+    >
+      {children}
+    </motion.div>
   );
 }
 

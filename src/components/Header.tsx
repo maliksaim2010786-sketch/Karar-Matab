@@ -143,6 +143,7 @@ export function Header({
             animate={introReady ? { scale: 1, opacity: 1, rotate: 0 } : { scale: 0.75, opacity: 0 }}
             whileHover={{ rotate: [0, -8, 6, 0], scale: 1.07 }}
             transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
+            className="animate-pin-logo-glow relative p-1 rounded-full"
           >
             <KararLogoMark className="w-10 h-10 shrink-0" />
           </motion.div>
@@ -151,7 +152,8 @@ export function Header({
             text={`${brandName.split(' ').slice(0, 1).join(' ') || 'Karar'}\n${brandName.split(' ').slice(1).join(' ') || 'Matab'}`}
             ready={introReady}
             delay={0.08}
-            stagger={0.14}
+            stagger={0.024}
+            splitBy="letter"
             className="text-[19px] sm:text-[21px] font-semibold text-[#112B1B] leading-[1.04] tracking-tight"
           />
         </button>
@@ -167,7 +169,7 @@ export function Header({
               setDropdownOpen(false);
               onSearchSubmit();
             }}
-            className="relative"
+            className="relative group p-[2.5px] rounded-full bg-gradient-to-r from-[#0B5229] via-[#E5BC4A] to-[#16B753] animate-border-beam shadow-md"
           >
             <input
               type="text"
@@ -184,7 +186,7 @@ export function Header({
               }}
               placeholder="Search herbal remedies, Majoon, Qurs, herbs..."
               aria-label="Search Unani products"
-              className="w-full pl-4 pr-16 py-2 text-sm bg-white border border-[#CFD8D0] rounded-md text-[#15241B] placeholder:text-[#7E8B81] focus:outline-none focus:border-[#0B5229] transition-colors"
+              className="w-full pl-5 pr-14 py-2 text-sm bg-white/95 backdrop-blur-md rounded-full text-[#15241B] placeholder:text-[#7E8B81] focus:outline-none focus:ring-2 focus:ring-[#0B5229] transition-all"
             />
             {searchQuery && (
               <button
@@ -194,7 +196,7 @@ export function Header({
                   setDropdownOpen(false);
                 }}
                 aria-label="Clear search"
-                className="absolute right-9 top-1/2 -translate-y-1/2 text-[#5D6D62] hover:text-[#15241B] p-1 cursor-pointer"
+                className="absolute right-10 top-1/2 -translate-y-1/2 text-[#5D6D62] hover:text-[#15241B] p-1 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -202,7 +204,7 @@ export function Header({
             <button
               type="submit"
               aria-label="Submit search"
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#6B7A6F] hover:text-[#0B5229] p-1 cursor-pointer"
+              className="absolute right-3.5 top-1/2 -translate-y-1/2 text-[#0B5229] hover:text-[#126B38] p-1 cursor-pointer"
             >
               <Search className="w-4 h-4" />
             </button>

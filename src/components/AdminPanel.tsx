@@ -1787,14 +1787,21 @@ export function AdminDashboard({
               <button
                 type="button"
                 onClick={() => setNotifOpen((o) => !o)}
-                className="relative p-2 rounded-xl border border-[#1E4A2D] bg-[#0A2213] hover:bg-[#11331E] text-white cursor-pointer"
+                className="relative p-2 rounded-xl border border-[#245636] bg-[#0A2213] hover:bg-[#11331E] text-white cursor-pointer shadow-sm transition-transform active:scale-95"
                 aria-label="Notifications"
+                title={`${metrics.totalAlerts} pending store activities (orders & consults)`}
               >
-                <Bell className="w-4 h-4 text-[#E5BC4A]" />
+                <Bell className={`w-4 h-4 text-[#E5BC4A] ${metrics.totalAlerts > 0 ? 'animate-bounce' : ''}`} />
                 {metrics.totalAlerts > 0 && (
-                  <span className="absolute -top-1 -right-1 min-w-4 h-4 px-1 rounded-full bg-[#DC2626] text-[10px] font-bold text-white flex items-center justify-center tabular-nums">
-                    {metrics.totalAlerts}
-                  </span>
+                  <>
+                    <span className="absolute -top-1 -right-1 flex h-4 w-4">
+                      <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75" />
+                      <span className="relative inline-flex rounded-full h-4 w-4 bg-[#DC2626]" />
+                    </span>
+                    <span className="absolute -top-1 -right-1 min-w-4 h-4 px-1 text-[10px] font-bold text-white flex items-center justify-center tabular-nums pointer-events-none">
+                      {metrics.totalAlerts}
+                    </span>
+                  </>
                 )}
               </button>
 

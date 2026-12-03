@@ -301,7 +301,7 @@ export function RemediesPage({
               return (
                 <div
                   key={product.id}
-                  className="group rounded-2xl border border-[#E4E7E0] bg-white p-4 flex flex-col justify-between hover:-translate-y-0.5 hover:shadow-md transition-all relative"
+                  className="card-hover-lift group rounded-2xl border border-[#E4E7E0] bg-white p-4 flex flex-col justify-between hover:shadow-lg transition-all relative"
                 >
                   {product.discountPercent && (
                     <span className="absolute top-3 left-3 z-10 px-2 py-0.5 rounded bg-[#C94A33] text-white text-[10px] font-bold">
@@ -497,7 +497,7 @@ export function HerbsPage({
           {herbProducts.map((herb) => (
             <div
               key={herb.id}
-              className="bg-white rounded-2xl border border-[#E4E7E0] p-5 flex flex-col justify-between hover:shadow-md transition-shadow"
+              className="card-hover-lift bg-white rounded-2xl border border-[#E4E7E0] p-5 flex flex-col justify-between hover:shadow-lg transition-all"
             >
               <div>
                 <button

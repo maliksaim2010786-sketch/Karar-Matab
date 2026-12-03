@@ -646,20 +646,40 @@ export function formatPKR(amount: number): string {
 }
 
 export function searchProducts(products: Product[], query: string): Product[] {
-  const q = query.trim().toLowerCase();
-  if (!q) return products;
+  const qClean = query.trim().toLowerCase();
+  const qTokens = qClean.split(/\s+/).filter(Boolean);
+  if (qTokens.length === 0) return products;
+
   return products.filter((p) => {
     const haystack = [
       p.name,
       p.subtitle,
       p.categoryLabel,
+      p.category,
+      p.section,
       p.benefits,
       p.packSize,
-      ...p.ingredients,
+      ...(p.ingredients || []),
     ]
       .join(' ')
       .toLowerCase();
-    return haystack.includes(q);
+
+    const isBundleQuery = qClean.includes('bundle') || qClean.includes('deal') || qClean.includes('combo');
+    if (isBundleQuery && (p.section === 'bundle' || (p.discountPercent || 0) >= 20)) {
+      return true;
+    }
+
+    const isHerbQuery = qClean.includes('jari') || qClean.includes('herb') || qClean.includes('raw');
+    if (isHerbQuery && p.category === 'raw-herbs') {
+      return true;
+    }
+
+    const isOilQuery = qClean.includes('oil') || qClean.includes('roghan');
+    if (isOilQuery && p.category === 'herbal-oils') {
+      return true;
+    }
+
+    return qTokens.every((token) => haystack.includes(token));
   });
 }
 

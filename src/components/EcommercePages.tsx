@@ -247,6 +247,8 @@ export function CheckoutPage({
 
             <OrderTrackingPipeline order={confirmedOrder} />
 
+            <OfficialOrderReceiptCard order={confirmedOrder} />
+
             <div className="flex flex-col sm:flex-row gap-3">
               <button
                 type="button"
@@ -1122,6 +1124,19 @@ export function OrdersPage({
                       <button
                         type="button"
                         onClick={() =>
+                          setExpandedReceipts((prev) => ({
+                            ...prev,
+                            [order.orderRef]: !showReceipt,
+                          }))
+                        }
+                        className="px-3.5 py-2 rounded-lg border border-[#BBD0BE] bg-white hover:bg-[#EDF5EF] text-[#0B4624] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <FileText className="w-3.5 h-3.5" />
+                        <span>{showReceipt ? 'Hide Receipt' : 'View Full Receipt'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
                           onReorderItems(
                             order.items.map((i) => ({ productId: i.id, quantity: i.quantity }))
                           )
@@ -1137,29 +1152,33 @@ export function OrdersPage({
                   <div className="p-5 space-y-4">
                     <OrderTrackingPipeline order={order} />
 
-                    <div className="divide-y divide-[#F0EFE9] border-t border-[#F0EFE9] pt-2">
-                      {order.items.map((item, idx) => (
-                        <div
-                          key={`${item.id}-${idx}`}
-                          className="py-2.5 flex items-center justify-between gap-3 text-xs sm:text-sm"
-                        >
-                          <div className="flex items-center gap-3 min-w-0">
-                            <div className="w-11 h-11 rounded-lg bg-[#FAF8F4] border border-[#ECEAE2] overflow-hidden shrink-0">
-                              <ProductVisual visual={item.visual} label={item.name} className="w-full h-full" />
-                            </div>
-                            <div className="min-w-0">
-                              <div className="font-bold text-[#15241B] truncate">{item.name}</div>
-                              <div className="text-xs text-[#617066]">
-                                Qty: {item.quantity} &times; {formatPKR(item.price)}
+                    {showReceipt ? (
+                      <OfficialOrderReceiptCard order={order} />
+                    ) : (
+                      <div className="divide-y divide-[#F0EFE9] border-t border-[#F0EFE9] pt-2">
+                        {order.items.map((item, idx) => (
+                          <div
+                            key={`${item.id}-${idx}`}
+                            className="py-2.5 flex items-center justify-between gap-3 text-xs sm:text-sm"
+                          >
+                            <div className="flex items-center gap-3 min-w-0">
+                              <div className="w-11 h-11 rounded-lg bg-[#FAF8F4] border border-[#ECEAE2] overflow-hidden shrink-0">
+                                <ProductVisual visual={item.visual} label={item.name} className="w-full h-full" />
+                              </div>
+                              <div className="min-w-0">
+                                <div className="font-bold text-[#15241B] truncate">{item.name}</div>
+                                <div className="text-xs text-[#617066]">
+                                  Qty: {item.quantity} &times; {formatPKR(item.price)}
+                                </div>
                               </div>
                             </div>
+                            <div className="font-bold text-[#143D26] tabular-nums shrink-0">
+                              {formatPKR(item.price * item.quantity)}
+                            </div>
                           </div>
-                          <div className="font-bold text-[#143D26] tabular-nums shrink-0">
-                            {formatPKR(item.price * item.quantity)}
-                          </div>
-                        </div>
-                      ))}
-                    </div>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 </div>
               );

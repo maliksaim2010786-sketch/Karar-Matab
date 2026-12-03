@@ -60,6 +60,9 @@ import {
 import { AdminDashboard, AdminGateScreen } from './components/AdminPanel';
 import {
   AnimatedWordText,
+  AnimatedLetterText,
+  ScrollRevealSection,
+  MotionCardWrapper,
   FlyToCartOverlay,
   FlyingCartItem,
   IntroSplashScreen,
@@ -967,9 +970,12 @@ export default function App() {
                         as="h1"
                         text={currentSlide.title}
                         ready={!showIntroSplash}
-                        delay={0.12}
-                        stagger={0.095}
-                        className="text-4xl sm:text-[46px] font-extrabold leading-[1.06] tracking-tight whitespace-pre-line text-balance"
+                        delay={0.1}
+                        stagger={0.02}
+                        splitBy="letter"
+                        highlightWords={['Pure', 'Shilajit', 'Majoon', 'Kalonji', 'Jari', 'Bootiyan', '30%', 'Free', 'Natural']}
+                        highlightClassName="text-[#E5BC4A]"
+                        className="text-3xl sm:text-[44px] font-extrabold leading-[1.12] tracking-tight whitespace-pre-line text-white drop-shadow"
                       />
                       <motion.div
                         key={`hero-badge-${currentSlide.id}-${!showIntroSplash}`}
@@ -1068,13 +1074,13 @@ export default function App() {
             </section>
 
             {/* 2. SHOP BY HEALTH CATEGORY */}
-            <section className="bg-white py-7 sm:py-9">
+            <ScrollRevealSection className="bg-white py-7 sm:py-9">
               <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8">
                 <AnimatedWordText
                   as="h2"
                   text="Shop by Health Category"
                   triggerOnView
-                  stagger={0.075}
+                  splitBy="letter"
                   className="text-[22px] sm:text-[26px] font-bold text-center text-[#161717] tracking-tight mb-6"
                 />
 
@@ -1092,11 +1098,11 @@ export default function App() {
                         delay: idx * 0.055,
                         ease: [0.16, 1, 0.3, 1],
                       }}
-                      whileHover={{ y: -4 }}
-                      whileTap={{ scale: 0.96 }}
-                      className="group flex flex-col items-center text-center py-1 rounded-xl transition-all cursor-pointer"
+                      whileHover={{ y: -6, scale: 1.05 }}
+                      whileTap={{ scale: 0.95 }}
+                      className="card-hover-lift group flex flex-col items-center text-center py-2 px-1 rounded-xl transition-all cursor-pointer"
                     >
-                      <div className="w-[84px] h-[84px] rounded-full bg-[#D2E8D8] flex items-center justify-center transition-all duration-300 group-hover:scale-105 group-hover:shadow-[0_10px_24px_rgba(11,70,36,0.16)] overflow-hidden">
+                      <div className="w-[84px] h-[84px] rounded-full bg-[#D2E8D8] flex items-center justify-center transition-all duration-300 group-hover:scale-105 group-hover:shadow-[0_12px_26px_rgba(11,70,36,0.22)] overflow-hidden">
                         {cat.id === 'raw-herbs' ? (
                           <img
                             src="/assets/extracted/cat_raw_herbs.png"
@@ -1115,16 +1121,16 @@ export default function App() {
                   ))}
                 </div>
               </div>
-            </section>
+            </ScrollRevealSection>
 
             {/* 3. TODAY'S DEALS (Bundle Deals + SuperDeals) */}
-            <section className="bg-[#FAF0D6] py-7 sm:py-8">
+            <ScrollRevealSection className="bg-[#FAF0D6] py-7 sm:py-8">
               <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8">
                 <AnimatedWordText
                   as="h2"
                   text="Today's Deals"
                   triggerOnView
-                  stagger={0.085}
+                  splitBy="letter"
                   className="text-[22px] sm:text-[26px] font-bold text-center text-[#161717] tracking-tight mb-5"
                 />
 
@@ -1135,33 +1141,38 @@ export default function App() {
                     whileInView={{ opacity: 1, y: 0 }}
                     viewport={{ once: true, amount: 0.2 }}
                     transition={{ duration: 0.55, ease: [0.16, 1, 0.3, 1] }}
-                    className="bg-white rounded-xl p-4 sm:p-5 shadow-xs border border-[#EAE1CB]"
+                    whileHover={{ y: -4 }}
+                    className="card-hover-lift bg-white rounded-xl p-4 sm:p-5 shadow-xs border border-[#EAE1CB]"
                   >
                     <div className="flex items-center justify-between gap-2 mb-3.5">
                       <AnimatedWordText
                         as="h3"
                         text="Bundle Deals"
                         triggerOnView
-                        stagger={0.08}
+                        splitBy="letter"
                         className="text-[18px] sm:text-[20px] font-bold text-[#161717] tracking-tight"
                       />
-                      <button
+                      <motion.button
                         type="button"
                         onClick={() => navigate('deals')}
-                        className="inline-flex items-center gap-1 px-3.5 py-1.5 rounded-full bg-[#E2BD4E] hover:bg-[#EACA68] text-[#161717] text-[12px] font-bold transition-colors whitespace-nowrap cursor-pointer"
+                        whileHover={{ scale: 1.04 }}
+                        whileTap={{ scale: 0.95 }}
+                        className="inline-flex items-center gap-1 px-3.5 py-1.5 rounded-full bg-[#E2BD4E] hover:bg-[#EACA68] text-[#161717] text-[12px] font-bold transition-colors whitespace-nowrap cursor-pointer shadow-xs"
                       >
                         Pick Any 3 for 1,499/-
-                      </button>
+                      </motion.button>
                     </div>
 
                     <div className="grid grid-cols-3 gap-2.5 sm:gap-3">
                       {bundleDeals.map((item, idx) => {
                         const bundleImg = item.customImage || `/assets/extracted/deal_bundle_${idx + 1}.png`;
                         return (
-                          <button
+                          <motion.button
                             key={item.id}
                             type="button"
                             onClick={() => handleOpenProduct(item)}
+                            whileHover={{ y: -3, scale: 1.02 }}
+                            whileTap={{ scale: 0.96 }}
                             className="group flex flex-col text-left rounded-lg transition-all cursor-pointer"
                           >
                             <div className="w-full aspect-[138/82] rounded-lg bg-[#F7F7F7] overflow-hidden flex items-center justify-center">
@@ -1169,7 +1180,7 @@ export default function App() {
                                 src={bundleImg}
                                 alt={item.name}
                                 referrerPolicy="no-referrer"
-                                className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-200"
+                                className="w-full h-full object-cover group-hover:scale-[1.05] transition-transform duration-300"
                               />
                             </div>
                             <div className="mt-1.5 flex items-center gap-0.5 text-[11px] text-[#5F6661]">
@@ -1184,7 +1195,7 @@ export default function App() {
                             <div className="mt-0.5 text-[13px] sm:text-[14px] font-bold text-[#161717] tabular-nums">
                               PKR {item.price.toLocaleString('en-PK')}
                             </div>
-                          </button>
+                          </motion.button>
                         );
                       })}
                     </div>
@@ -1196,23 +1207,26 @@ export default function App() {
                     whileInView={{ opacity: 1, y: 0 }}
                     viewport={{ once: true, amount: 0.2 }}
                     transition={{ duration: 0.55, delay: 0.1, ease: [0.16, 1, 0.3, 1] }}
-                    className="bg-white rounded-xl p-4 sm:p-5 shadow-xs border border-[#EAE1CB]"
+                    whileHover={{ y: -4 }}
+                    className="card-hover-lift bg-white rounded-xl p-4 sm:p-5 shadow-xs border border-[#EAE1CB]"
                   >
                     <div className="flex items-center justify-between gap-2 mb-3.5">
                       <AnimatedWordText
                         as="h3"
                         text="SuperDeals"
                         triggerOnView
-                        stagger={0.08}
+                        splitBy="letter"
                         className="text-[18px] sm:text-[20px] font-bold text-[#161717] tracking-tight"
                       />
-                      <button
+                      <motion.button
                         type="button"
                         onClick={() => navigate('deals')}
-                        className="inline-flex items-center gap-1 px-3.5 py-1.5 rounded-full bg-[#E0312A] hover:bg-[#C62822] text-white text-[12px] font-bold transition-colors whitespace-nowrap cursor-pointer"
+                        whileHover={{ scale: 1.04 }}
+                        whileTap={{ scale: 0.95 }}
+                        className="inline-flex items-center gap-1 px-3.5 py-1.5 rounded-full bg-[#E0312A] hover:bg-[#C62822] text-white text-[12px] font-bold transition-colors whitespace-nowrap cursor-pointer shadow-xs"
                       >
                         Up to 50% off <ChevronRight className="w-3.5 h-3.5" />
-                      </button>
+                      </motion.button>
                     </div>
 
                     <div className="grid grid-cols-3 gap-2.5 sm:gap-3">
@@ -1220,10 +1234,12 @@ export default function App() {
                         const superImg = item.customImage || `/assets/extracted/deal_super_${idx + 1}.png`;
                         const badgeLabels = ['50% Off', '40% Off', '60% Off'];
                         return (
-                          <button
+                          <motion.button
                             key={item.id}
                             type="button"
                             onClick={() => handleOpenProduct(item)}
+                            whileHover={{ y: -3, scale: 1.02 }}
+                            whileTap={{ scale: 0.96 }}
                             className="group flex flex-col text-left rounded-lg transition-all cursor-pointer"
                           >
                             <div className="relative w-full aspect-[138/82] rounded-lg bg-[#F7F7F7] overflow-hidden flex items-center justify-center">
@@ -1234,7 +1250,7 @@ export default function App() {
                                 src={superImg}
                                 alt={item.name}
                                 referrerPolicy="no-referrer"
-                                className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-200"
+                                className="w-full h-full object-cover group-hover:scale-[1.05] transition-transform duration-300"
                               />
                             </div>
                             <div className="mt-2 flex items-baseline gap-1.5 flex-wrap tabular-nums">
@@ -1247,23 +1263,23 @@ export default function App() {
                                 </span>
                               )}
                             </div>
-                          </button>
+                          </motion.button>
                         );
                       })}
                     </div>
                   </motion.div>
                 </div>
               </div>
-            </section>
+            </ScrollRevealSection>
 
             {/* 4. BUILD YOUR CUSTOM HERBAL BASKET — PICK ANY 3 & SAVE 30% */}
-            <section className="bg-[#C6D9C7] py-10 sm:py-12">
+            <ScrollRevealSection className="bg-[#C6D9C7] py-10 sm:py-12">
               <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
                 <AnimatedWordText
                   as="h2"
                   text="Build Your Custom Herbal Basket — Pick Any 3 & Save 30%"
                   triggerOnView
-                  stagger={0.055}
+                  splitBy="letter"
                   className="font-serif-display text-2xl sm:text-3xl font-bold text-center text-[#132A1D] mb-7 text-balance"
                 />
 
@@ -1279,8 +1295,8 @@ export default function App() {
                         delay: idx * 0.09,
                         ease: [0.16, 1, 0.3, 1],
                       }}
-                      whileHover={{ y: -4 }}
-                      className="bg-[#F4E5C3] rounded-2xl p-5 shadow-xs hover:shadow-md border border-[#DFCCA0] flex flex-col justify-between text-center transition-shadow"
+                      whileHover={{ y: -6, scale: 1.015 }}
+                      className="card-hover-lift bg-[#F4E5C3] rounded-2xl p-5 shadow-xs hover:shadow-lg border border-[#DFCCA0] flex flex-col justify-between text-center transition-all"
                     >
                       <div>
                         <div className="w-full h-40 rounded-xl bg-white overflow-hidden flex items-center justify-center">
@@ -1297,12 +1313,13 @@ export default function App() {
                         </div>
                         <motion.button
                           type="button"
+                          whileHover={{ scale: 1.03 }}
                           whileTap={{ scale: 0.96 }}
                           onClick={() => {
                             setActivePreset(preset);
                             navigate('baskets');
                           }}
-                          className="px-5 py-2 rounded-md bg-[#113A24] hover:bg-[#1A5234] text-white text-xs font-semibold transition-colors cursor-pointer"
+                          className="px-5 py-2 rounded-md bg-[#113A24] hover:bg-[#1A5234] text-white text-xs font-semibold transition-colors cursor-pointer shadow-xs"
                         >
                           Customize Basket
                         </motion.button>
@@ -1311,10 +1328,10 @@ export default function App() {
                   ))}
                 </div>
               </div>
-            </section>
+            </ScrollRevealSection>
 
             {/* 5. TRUST STRIP + BULK SAVER HERBS HUB & BUY AGAIN */}
-            <section className="bg-[#113D23] text-white py-10 sm:py-12">
+            <ScrollRevealSection className="bg-[#113D23] text-white py-10 sm:py-12">
               <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
                 {/* 4 Trust Pillars */}
                 <div className="grid grid-cols-2 lg:grid-cols-4 gap-6 py-1">
@@ -1323,7 +1340,8 @@ export default function App() {
                     whileInView={{ opacity: 1, y: 0 }}
                     viewport={{ once: true, amount: 0.3 }}
                     transition={{ duration: 0.4, delay: 0 }}
-                    className="flex items-center justify-center gap-3"
+                    whileHover={{ scale: 1.05, y: -2 }}
+                    className="flex items-center justify-center gap-3 p-2 rounded-xl hover:bg-white/5 transition-all cursor-default"
                   >
                     <Leaf className="w-7 h-7 text-[#DFBD69] shrink-0" />
                     <div>
@@ -1336,7 +1354,8 @@ export default function App() {
                     whileInView={{ opacity: 1, y: 0 }}
                     viewport={{ once: true, amount: 0.3 }}
                     transition={{ duration: 0.4, delay: 0.08 }}
-                    className="flex items-center justify-center gap-3"
+                    whileHover={{ scale: 1.05, y: -2 }}
+                    className="flex items-center justify-center gap-3 p-2 rounded-xl hover:bg-white/5 transition-all cursor-default"
                   >
                     <Award className="w-7 h-7 text-[#DFBD69] shrink-0" />
                     <div>
@@ -1349,7 +1368,8 @@ export default function App() {
                     whileInView={{ opacity: 1, y: 0 }}
                     viewport={{ once: true, amount: 0.3 }}
                     transition={{ duration: 0.4, delay: 0.16 }}
-                    className="flex items-center justify-center gap-3"
+                    whileHover={{ scale: 1.05, y: -2 }}
+                    className="flex items-center justify-center gap-3 p-2 rounded-xl hover:bg-white/5 transition-all cursor-default"
                   >
                     <Truck className="w-7 h-7 text-[#DFBD69] shrink-0" />
                     <div>
@@ -1364,8 +1384,8 @@ export default function App() {
                     whileInView={{ opacity: 1, y: 0 }}
                     viewport={{ once: true, amount: 0.3 }}
                     transition={{ duration: 0.4, delay: 0.24 }}
-                    whileHover={{ scale: 1.03 }}
-                    className="flex items-center justify-center gap-3 text-left hover:opacity-90 transition-opacity cursor-pointer"
+                    whileHover={{ scale: 1.05, y: -2 }}
+                    className="flex items-center justify-center gap-3 text-left p-2 rounded-xl hover:bg-white/10 transition-all cursor-pointer"
                   >
                     <Headphones className="w-7 h-7 text-[#DFBD69] shrink-0" />
                     <div>
@@ -1385,23 +1405,25 @@ export default function App() {
                     whileInView={{ opacity: 1, y: 0 }}
                     viewport={{ once: true, amount: 0.15 }}
                     transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
-                    className="bg-white rounded-2xl p-5 sm:p-6 shadow-md"
+                    whileHover={{ y: -4 }}
+                    className="card-hover-lift bg-white rounded-2xl p-5 sm:p-6 shadow-md border border-[#ECEAE2]"
                   >
                     <div className="flex items-center justify-between gap-2 mb-4">
                       <AnimatedWordText
                         as="h3"
                         text="Bulk Saver Herbs Hub"
                         triggerOnView
-                        stagger={0.07}
+                        splitBy="letter"
                         className="text-lg font-bold text-[#14271C]"
                       />
-                      <button
+                      <motion.button
                         type="button"
                         onClick={() => navigate('herbs')}
+                        whileHover={{ scale: 1.05 }}
                         className="text-xs font-semibold text-[#164229] hover:underline cursor-pointer"
                       >
                         View All &rsaquo;
-                      </button>
+                      </motion.button>
                     </div>
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                       {bulkHerbs.map((herb, idx) => (
@@ -1411,8 +1433,8 @@ export default function App() {
                           whileInView={{ opacity: 1, y: 0 }}
                           viewport={{ once: true, amount: 0.15 }}
                           transition={{ duration: 0.38, delay: idx * 0.05 }}
-                          whileHover={{ y: -3 }}
-                          className="rounded-xl bg-[#F7F7F5] p-2 flex flex-col items-center text-center border border-[#ECEAE2] hover:border-[#164229] transition-colors"
+                          whileHover={{ y: -5, scale: 1.02 }}
+                          className="card-hover-lift rounded-xl bg-[#F7F7F5] p-2 flex flex-col items-center text-center border border-[#ECEAE2] hover:border-[#164229] transition-all"
                         >
                           <button
                             type="button"
@@ -1446,23 +1468,25 @@ export default function App() {
                     whileInView={{ opacity: 1, y: 0 }}
                     viewport={{ once: true, amount: 0.15 }}
                     transition={{ duration: 0.5, delay: 0.1, ease: [0.16, 1, 0.3, 1] }}
-                    className="bg-white rounded-2xl p-5 sm:p-6 shadow-md"
+                    whileHover={{ y: -4 }}
+                    className="card-hover-lift bg-white rounded-2xl p-5 sm:p-6 shadow-md border border-[#ECEAE2]"
                   >
                     <div className="flex items-center justify-between gap-2 mb-4">
                       <AnimatedWordText
                         as="h3"
                         text="Buy Again / Monthly Refills"
                         triggerOnView
-                        stagger={0.07}
+                        splitBy="letter"
                         className="text-lg font-bold text-[#14271C]"
                       />
-                      <button
+                      <motion.button
                         type="button"
                         onClick={() => navigate('remedies')}
+                        whileHover={{ scale: 1.05 }}
                         className="text-xs font-semibold text-[#164229] hover:underline cursor-pointer"
                       >
                         Reorder All &rsaquo;
-                      </button>
+                      </motion.button>
                     </div>
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                       {monthlyRefills.map((item, idx) => (
@@ -1472,8 +1496,8 @@ export default function App() {
                           whileInView={{ opacity: 1, y: 0 }}
                           viewport={{ once: true, amount: 0.15 }}
                           transition={{ duration: 0.38, delay: idx * 0.05 }}
-                          whileHover={{ y: -3 }}
-                          className="rounded-xl bg-[#F7F7F5] p-2 flex flex-col items-center text-center border border-[#ECEAE2] hover:border-[#164229] transition-colors"
+                          whileHover={{ y: -5, scale: 1.02 }}
+                          className="card-hover-lift rounded-xl bg-[#F7F7F5] p-2 flex flex-col items-center text-center border border-[#ECEAE2] hover:border-[#164229] transition-all"
                         >
                           {item.badge && (
                             <span className="text-[10px] font-semibold text-[#6F5824] bg-[#EFE3C4] px-2 py-0.5 rounded mb-1">
@@ -1511,16 +1535,16 @@ export default function App() {
                   </motion.div>
                 </div>
               </div>
-            </section>
+            </ScrollRevealSection>
 
             {/* 6. BESTSELLING HERBAL PRODUCTS & FLASH OFFERS */}
-            <section className="bg-white py-7 sm:py-9">
+            <ScrollRevealSection className="bg-white py-7 sm:py-9">
               <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8">
                 <AnimatedWordText
                   as="h2"
                   text="Bestselling Herbal Products & Flash Offers"
                   triggerOnView
-                  stagger={0.07}
+                  splitBy="letter"
                   className="text-[22px] sm:text-[26px] font-bold text-center text-[#161717] tracking-tight mb-5"
                 />
 
@@ -1539,8 +1563,8 @@ export default function App() {
                           delay: idx * 0.05,
                           ease: [0.16, 1, 0.3, 1],
                         }}
-                        whileHover={{ y: -4 }}
-                        className="group rounded-xl border border-[#EAEAE5] bg-white p-2.5 flex flex-col justify-between hover:shadow-md hover:border-[#C5D6C9] transition-all"
+                        whileHover={{ y: -6, scale: 1.02 }}
+                        className="card-hover-lift group rounded-xl border border-[#EAEAE5] bg-white p-2.5 flex flex-col justify-between hover:shadow-lg hover:border-[#C5D6C9] transition-all"
                       >
                         <div>
                           <button
@@ -1607,17 +1631,17 @@ export default function App() {
                   })}
                 </div>
               </div>
-            </section>
+            </ScrollRevealSection>
 
             {/* 7. UPCOMING HERBAL FORMULATIONS — COMING SOON */}
-            <section className="bg-[#EDD7A3] py-10 sm:py-12">
+            <ScrollRevealSection className="bg-[#EDD7A3] py-10 sm:py-12">
               <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
                 <div className="text-center mb-7">
                   <AnimatedWordText
                     as="h2"
                     text="Upcoming Herbal Formulations"
                     triggerOnView
-                    stagger={0.08}
+                    splitBy="letter"
                     className="font-serif-display text-2xl sm:text-3xl font-bold text-[#14271C]"
                   />
                   <p className="text-sm text-[#4F4737] mt-0.5">(Coming Soon)</p>
@@ -1637,8 +1661,8 @@ export default function App() {
                           delay: idx * 0.08,
                           ease: [0.16, 1, 0.3, 1],
                         }}
-                        whileHover={{ y: -3 }}
-                        className="bg-[#E4C98C] rounded-2xl p-4 shadow-xs hover:shadow-md border border-[#D4B675] flex items-center gap-4 transition-shadow"
+                        whileHover={{ y: -5, scale: 1.02 }}
+                        className="card-hover-lift bg-[#E4C98C] rounded-2xl p-4 shadow-xs hover:shadow-lg border border-[#D4B675] flex items-center gap-4 transition-all"
                       >
                         <div className="w-24 h-24 rounded-xl bg-white overflow-hidden shrink-0 flex items-center justify-center">
                           <ProductVisual visual={item.visual} label={item.name} className="w-full h-full" />
@@ -1672,13 +1696,19 @@ export default function App() {
                   })}
                 </div>
               </div>
-            </section>
+            </ScrollRevealSection>
           </>
         )}
       </motion.main>
 
       {/* 8. FOOTER (Exact 5-column layout matching zoomed screenshot) */}
-      <footer className="bg-[#0F3B22] text-[#E9F1EA] pt-10 pb-8">
+      <motion.footer
+        initial={{ opacity: 0, y: 24 }}
+        whileInView={{ opacity: 1, y: 0 }}
+        viewport={{ once: true, amount: 0.1 }}
+        transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
+        className="bg-[#0F3B22] text-[#E9F1EA] pt-10 pb-8"
+      >
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-8 pb-8 border-b border-[#215438]">
             {/* Col 1: Brand */}
@@ -1694,7 +1724,7 @@ export default function App() {
                     as="span"
                     text={`${storeSettings.brandName.split(' ').slice(0, 1).join(' ') || 'Karar'}\n${storeSettings.brandName.split(' ').slice(1).join(' ') || 'Matab'}`}
                     triggerOnView
-                    stagger={0.14}
+                    splitBy="letter"
                   />
                 </button>
                 <p className="mt-2 text-xs text-[#C7D9CA] leading-relaxed max-w-[210px]">
@@ -1824,7 +1854,7 @@ export default function App() {
             <span>Free Delivery Over Rs. {storeSettings.freeDeliveryThreshold.toLocaleString('en-PK')}</span>
           </div>
         </div>
-      </footer>
+      </motion.footer>
 
       {/* Floating Admin Return Control — ONLY visible to an already-authenticated admin in memory */}
       {Boolean(adminToken) && (
