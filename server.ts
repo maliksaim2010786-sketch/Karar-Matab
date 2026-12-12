@@ -4,6 +4,7 @@ import type { Request, Response, NextFunction } from 'express';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { GoogleGenAI } from '@google/genai';
 import {
   CATEGORIES,
   PRODUCTS,
@@ -16,6 +17,10 @@ import {
   getDefaultTrackingLocation,
 } from './src/data/catalog.ts';
 import type {
+  AnimationBinding,
+  AnimationPresetId,
+  AnimationScope,
+  AnimationSpeed,
   BlogArticle,
   CategoryId,
   ConsultationRecord,
@@ -25,9 +30,36 @@ import type {
   OrderRecord,
   Product,
   ProductReview,
+  RoomLayoutTheme,
+  StoreRoom,
   StoreSettings,
+  StoreVideo,
   VisualStyle,
 } from './src/data/catalog.ts';
+
+const geminiApiKey = process.env.GEMINI_API_KEY;
+const ai = geminiApiKey
+  ? new GoogleGenAI({
+      apiKey: geminiApiKey,
+      httpOptions: {
+        headers: {
+          'User-Agent': 'aistudio-build',
+        },
+      },
+    })
+  : null;
+
+const ttsAi = geminiApiKey
+  ? new GoogleGenAI({
+      apiKey: geminiApiKey,
+      apiVersion: 'v1beta',
+      httpOptions: {
+        headers: {
+          'User-Agent': 'aistudio-build',
+        },
+      },
+    })
+  : null;
 
 interface AdminCredential {
   salt: string;
@@ -44,6 +76,9 @@ interface PersistedStore {
   heroSlides: HeroSlide[];
   settings: StoreSettings;
   reviews: Record<string, ProductReview[]>;
+  rooms: StoreRoom[];
+  videos: StoreVideo[];
+  animationBindings: AnimationBinding[];
   orders: OrderRecord[];
   consultations: ConsultationRecord[];
   newsletter: NewsletterSubscriber[];
@@ -102,6 +137,9 @@ function createDefaultStore(): PersistedStore {
     heroSlides: DEFAULT_HERO_SLIDES,
     settings: DEFAULT_STORE_SETTINGS,
     reviews: {},
+    rooms: [],
+    videos: [],
+    animationBindings: [],
     orders: [],
     consultations: [],
     newsletter: [],
@@ -140,6 +178,9 @@ function loadStore(): PersistedStore {
       heroSlides: Array.isArray(parsed.heroSlides) ? parsed.heroSlides : defaults.heroSlides,
       settings: parsed.settings ? { ...defaults.settings, ...parsed.settings } : defaults.settings,
       reviews: parsed.reviews && typeof parsed.reviews === 'object' ? parsed.reviews : {},
+      rooms: Array.isArray(parsed.rooms) ? parsed.rooms : [],
+      videos: Array.isArray(parsed.videos) ? parsed.videos : [],
+      animationBindings: Array.isArray(parsed.animationBindings) ? parsed.animationBindings : [],
       orders: Array.isArray(parsed.orders) ? parsed.orders : [],
       consultations: Array.isArray(parsed.consultations) ? parsed.consultations : [],
       newsletter: Array.isArray(parsed.newsletter) ? parsed.newsletter : [],
@@ -295,6 +336,96 @@ function sanitizeImageUrl(url: unknown): string | undefined {
   return undefined;
 }
 
+const VALID_ANIMATION_PRESETS: AnimationPresetId[] = [
+  'kinetic-letter-pop',
+  'neon-glow-pulse',
+  'gold-border-beam',
+  'float-levitate',
+  'wave-ripple',
+  '3d-letter-flip',
+  'blur-to-crisp',
+  'typewriter-glide',
+  'sparkle-halo',
+  'magnetic-bounce',
+  'liquid-shimmer',
+];
+
+const VALID_ANIMATION_SCOPES: AnimationScope[] = ['letter', 'word', 'line', 'element'];
+const VALID_ANIMATION_SPEEDS: AnimationSpeed[] = ['slow', 'normal', 'fast'];
+const VALID_ROOM_THEMES: RoomLayoutTheme[] = ['emerald', 'cream', 'gold', 'obsidian'];
+const VALID_CTA_PAGES = ['home', 'remedies', 'herbs', 'baskets', 'deals', 'consult', 'blog', 'about'] as const;
+
+function sanitizeVideoUrl(url: unknown): string | undefined {
+  if (typeof url !== 'string') return undefined;
+  const trimmed = url.trim().slice(0, 1000);
+  if (!trimmed) return undefined;
+  if (trimmed.startsWith('/') && !trimmed.startsWith('//')) return trimmed;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return parsed.toString();
+    }
+  } catch {
+    return undefined;
+  }
+  return undefined;
+}
+
+function sanitizeHexColor(val: unknown, fallback = '#ffffff'): string {
+  if (typeof val !== 'string') return fallback;
+  const trimmed = val.trim();
+  if (/^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(trimmed)) {
+    return trimmed;
+  }
+  return fallback;
+}
+
+function analyzeAnimationLinkDeterministic(sourceUrl: string, target = ''): {
+  preset: AnimationPresetId;
+  scope: AnimationScope;
+  speed: AnimationSpeed;
+  glowColor: string;
+} {
+  const lower = sourceUrl.toLowerCase();
+  let preset: AnimationPresetId = 'neon-glow-pulse';
+
+  if (/wave|ripple|ocean|flow/.test(lower)) preset = 'wave-ripple';
+  else if (/3d|flip|turn|rotate|spin|cube/.test(lower)) preset = '3d-letter-flip';
+  else if (/float|levitat|hover|fly/.test(lower)) preset = 'float-levitate';
+  else if (/type|writer|text|letter/.test(lower)) preset = 'typewriter-glide';
+  else if (/blur|fade|focus|cinematic/.test(lower)) preset = 'blur-to-crisp';
+  else if (/beam|border|neon|stroke|line/.test(lower)) preset = 'gold-border-beam';
+  else if (/spark|star|shimmer|shine/.test(lower)) preset = 'sparkle-halo';
+  else if (/bounce|spring|pop|elastic/.test(lower)) preset = 'magnetic-bounce';
+  else if (/liquid|glass|gloss/.test(lower)) preset = 'liquid-shimmer';
+  else if (/glow|light|halo|lamp/.test(lower)) preset = 'neon-glow-pulse';
+  else {
+    // Deterministic rich pick based on link hash so any pasted URL yields a distinct motion style
+    const digest = crypto.createHash('sha256').update(sourceUrl).digest();
+    preset = VALID_ANIMATION_PRESETS[digest[0] % VALID_ANIMATION_PRESETS.length];
+  }
+
+  let glowColor = '#ffffff';
+  if (/gold|amber|yellow|5rgl5wku3/i.test(lower)) glowColor = '#ffffff';
+  else if (/green|emerald|leaf|mint/i.test(lower)) glowColor = '#16B753';
+  else if (/blue|moon|sky|cyan/i.test(lower)) glowColor = '#8CB4FF';
+  else if (/gold|lux/i.test(lower)) glowColor = '#E5BC4A';
+  else if (sourceUrl.includes('5HoEt2eUv')) glowColor = '#E5BC4A';
+
+  const isTextTarget =
+    target.includes('heading') ||
+    target === 'brand-name' ||
+    target === 'custom-line';
+
+  const scope: AnimationScope = isTextTarget
+    ? preset === 'blur-to-crisp' || preset === 'magnetic-bounce'
+      ? 'word'
+      : 'letter'
+    : 'element';
+
+  return { preset, scope, speed: 'normal', glowColor };
+}
+
 function sanitizeText(val: unknown, maxLen = 500): string {
   if (typeof val !== 'string') return '';
   return val.trim().slice(0, maxLen);
@@ -310,6 +441,9 @@ function buildPublicStorefront() {
     heroSlides: store.heroSlides,
     settings: store.settings,
     reviews: store.reviews,
+    rooms: store.rooms || [],
+    videos: store.videos || [],
+    animationBindings: store.animationBindings || [],
   };
 }
 
@@ -594,6 +728,85 @@ async function createExpressApp(): Promise<express.Express> {
     res.status(201).json(review);
   });
 
+  // Check whether server-side Gemini TTS voice is configured (avoids failing 503 fetches on client)
+  app.get('/api/ai/search-voice/status', (_req, res) => {
+    res.json({
+      ttsEnabled: Boolean(ai && ttsAi),
+    });
+  });
+
+  // Public AI Search Voice Endpoint (speaks "Searching for <query>" + availability)
+  app.post('/api/ai/search-voice', async (req, res) => {
+    const query = sanitizeText(req.body?.query, 120);
+    const available = Boolean(req.body?.available);
+    const matchedNames = Array.isArray(req.body?.matchedNames)
+      ? req.body.matchedNames.map((n: unknown) => sanitizeText(n, 80)).filter(Boolean).slice(0, 3)
+      : [];
+
+    if (!query) {
+      res.status(400).json({ error: 'Search query is required.' });
+      return;
+    }
+
+    const topMatchSuffix =
+      available && matchedNames.length > 0 && matchedNames[0].toLowerCase() !== query.toLowerCase()
+        ? ` Found ${matchedNames[0]}.`
+        : '';
+
+    const spokenText = available
+      ? `Searching for ${query}. Available on Karar Matab.${topMatchSuffix}`
+      : `Searching for ${query}. Not available right now.`;
+
+    if (!ttsAi) {
+      res.json({
+        spokenText,
+        audioBase64: null,
+        mimeType: 'audio/wav',
+      });
+      return;
+    }
+
+    try {
+      const ttsResp = await ttsAi.models.generateContent({
+        model: 'gemini-3.8-flash-tts',
+        contents: [
+          {
+            role: 'user',
+            parts: [
+              {
+                text: spokenText,
+                speechMetadata: {
+                  style: 'Crystal clear, studio quality professional female voice narrator, slow and distinct pronunciation',
+                },
+              },
+            ],
+          },
+        ],
+        config: {
+          responseModalities: ['AUDIO'],
+          speechConfig: {
+            voiceConfig: {
+              prebuiltVoiceConfig: { voiceName: 'Zephyr' },
+            },
+          },
+        },
+      });
+
+      const audioBase64 = ttsResp.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data || null;
+      res.json({
+        spokenText,
+        audioBase64,
+        mimeType: 'audio/wav',
+      });
+    } catch {
+      res.json({
+        spokenText,
+        audioBase64: null,
+        mimeType: 'audio/wav',
+      });
+    }
+  });
+
   /* ---------------- PROTECTED ADMIN BACKEND ROUTES ---------------- */
 
   app.get('/api/admin/dashboard', requireAdmin, (_req, res) => {
@@ -668,7 +881,7 @@ async function createExpressApp(): Promise<express.Express> {
 
     store.products.unshift(created);
     saveStore(store);
-    res.status(201).json(created);
+    res.status(201).json({ ...created, storefront: buildPublicStorefront() });
   });
 
   app.put('/api/admin/products/:id', requireAdmin, (req, res) => {
@@ -744,7 +957,7 @@ async function createExpressApp(): Promise<express.Express> {
 
     store.products[idx] = updated;
     saveStore(store);
-    res.json(updated);
+    res.json({ ...updated, storefront: buildPublicStorefront() });
   });
 
   app.delete('/api/admin/products/:id', requireAdmin, (req, res) => {
@@ -756,7 +969,7 @@ async function createExpressApp(): Promise<express.Express> {
       return;
     }
     saveStore(store);
-    res.json({ ok: true });
+    res.json({ ok: true, storefront: buildPublicStorefront() });
   });
 
   app.put('/api/admin/hero', requireAdmin, (req, res) => {
@@ -778,7 +991,7 @@ async function createExpressApp(): Promise<express.Express> {
     }
     store.heroSlides = cleaned;
     saveStore(store);
-    res.json(store.heroSlides);
+    res.json({ ok: true, heroSlides: store.heroSlides, storefront: buildPublicStorefront() });
   });
 
   app.put('/api/admin/presets', requireAdmin, (req, res) => {
@@ -802,7 +1015,7 @@ async function createExpressApp(): Promise<express.Express> {
     }
     store.presets = cleaned;
     saveStore(store);
-    res.json(store.presets);
+    res.json({ ok: true, presets: store.presets, storefront: buildPublicStorefront() });
   });
 
   app.put('/api/admin/upcoming', requireAdmin, (req, res) => {
@@ -814,7 +1027,7 @@ async function createExpressApp(): Promise<express.Express> {
     }));
     store.upcoming = cleaned;
     saveStore(store);
-    res.json(store.upcoming);
+    res.json({ ok: true, upcoming: store.upcoming, storefront: buildPublicStorefront() });
   });
 
   app.put('/api/admin/blog', requireAdmin, (req, res) => {
@@ -833,7 +1046,7 @@ async function createExpressApp(): Promise<express.Express> {
       }));
     store.blogArticles = cleaned;
     saveStore(store);
-    res.json(store.blogArticles);
+    res.json({ ok: true, blogArticles: store.blogArticles, storefront: buildPublicStorefront() });
   });
 
   app.put('/api/admin/settings', requireAdmin, (req, res) => {
@@ -863,7 +1076,375 @@ async function createExpressApp(): Promise<express.Express> {
     };
     store.settings = updated;
     saveStore(store);
-    res.json(store.settings);
+    res.json({ ok: true, settings: store.settings, storefront: buildPublicStorefront() });
+  });
+
+  /* -------- DYNAMIC ROOMS CRUD -------- */
+  app.post('/api/admin/rooms', requireAdmin, (req, res) => {
+    const title = sanitizeText(req.body?.title, 140);
+    if (!title) {
+      res.status(400).json({ error: 'Room title is required.' });
+      return;
+    }
+    const animLink = sanitizeVideoUrl(req.body?.animationLink);
+    const analyzed = animLink ? analyzeAnimationLinkDeterministic(animLink, 'room') : null;
+    const room: StoreRoom = {
+      id: `room-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+      title,
+      subtitle: sanitizeText(req.body?.subtitle, 180) || 'Authentic Herbal Showcase Room',
+      description: sanitizeText(req.body?.description, 1200) || '',
+      badge: sanitizeText(req.body?.badge, 40) || undefined,
+      imageUrl: sanitizeImageUrl(req.body?.imageUrl),
+      videoUrl: sanitizeVideoUrl(req.body?.videoUrl),
+      ctaLabel: sanitizeText(req.body?.ctaLabel, 50) || undefined,
+      ctaPage: (VALID_CTA_PAGES as readonly string[]).includes(req.body?.ctaPage)
+        ? (req.body.ctaPage as StoreRoom['ctaPage'])
+        : 'remedies',
+      layoutTheme: VALID_ROOM_THEMES.includes(req.body?.layoutTheme)
+        ? (req.body.layoutTheme as RoomLayoutTheme)
+        : 'emerald',
+      animationLink: animLink,
+      animationPreset: VALID_ANIMATION_PRESETS.includes(req.body?.animationPreset)
+        ? (req.body.animationPreset as AnimationPresetId)
+        : analyzed?.preset,
+      animationScope: VALID_ANIMATION_SCOPES.includes(req.body?.animationScope)
+        ? (req.body.animationScope as AnimationScope)
+        : 'letter',
+      glowColor: sanitizeHexColor(req.body?.glowColor, analyzed?.glowColor || '#ffffff'),
+      visible: req.body?.visible !== false,
+      order: store.rooms.length + 1,
+    };
+    store.rooms.push(room);
+    saveStore(store);
+    res.status(201).json({ ok: true, room, storefront: buildPublicStorefront() });
+  });
+
+  app.put('/api/admin/rooms/:id', requireAdmin, (req, res) => {
+    const id = sanitizeText(req.params.id, 120);
+    const idx = store.rooms.findIndex((r) => r.id === id);
+    if (idx === -1) {
+      res.status(404).json({ error: 'Room not found.' });
+      return;
+    }
+    const current = store.rooms[idx];
+    const animLink =
+      req.body?.animationLink !== undefined
+        ? sanitizeVideoUrl(req.body.animationLink)
+        : current.animationLink;
+    const analyzed = animLink ? analyzeAnimationLinkDeterministic(animLink, 'room') : null;
+    const updated: StoreRoom = {
+      ...current,
+      title: sanitizeText(req.body?.title, 140) || current.title,
+      subtitle:
+        req.body?.subtitle !== undefined ? sanitizeText(req.body.subtitle, 180) : current.subtitle,
+      description:
+        req.body?.description !== undefined
+          ? sanitizeText(req.body.description, 1200)
+          : current.description,
+      badge: req.body?.badge !== undefined ? sanitizeText(req.body.badge, 40) || undefined : current.badge,
+      imageUrl: req.body?.imageUrl !== undefined ? sanitizeImageUrl(req.body.imageUrl) : current.imageUrl,
+      videoUrl: req.body?.videoUrl !== undefined ? sanitizeVideoUrl(req.body.videoUrl) : current.videoUrl,
+      ctaLabel:
+        req.body?.ctaLabel !== undefined
+          ? sanitizeText(req.body.ctaLabel, 50) || undefined
+          : current.ctaLabel,
+      ctaPage: (VALID_CTA_PAGES as readonly string[]).includes(req.body?.ctaPage)
+        ? (req.body.ctaPage as StoreRoom['ctaPage'])
+        : current.ctaPage,
+      layoutTheme: VALID_ROOM_THEMES.includes(req.body?.layoutTheme)
+        ? (req.body.layoutTheme as RoomLayoutTheme)
+        : current.layoutTheme,
+      animationLink: animLink,
+      animationPreset:
+        req.body?.animationPreset !== undefined
+          ? VALID_ANIMATION_PRESETS.includes(req.body.animationPreset)
+            ? (req.body.animationPreset as AnimationPresetId)
+            : analyzed?.preset
+          : current.animationPreset,
+      animationScope: VALID_ANIMATION_SCOPES.includes(req.body?.animationScope)
+        ? (req.body.animationScope as AnimationScope)
+        : current.animationScope || 'letter',
+      glowColor:
+        req.body?.glowColor !== undefined
+          ? sanitizeHexColor(req.body.glowColor, '#ffffff')
+          : current.glowColor || '#ffffff',
+      visible: typeof req.body?.visible === 'boolean' ? req.body.visible : current.visible,
+      order: Number.isFinite(Number(req.body?.order)) ? Number(req.body.order) : current.order,
+    };
+    store.rooms[idx] = updated;
+    saveStore(store);
+    res.json({ ok: true, room: updated, storefront: buildPublicStorefront() });
+  });
+
+  app.delete('/api/admin/rooms/:id', requireAdmin, (req, res) => {
+    const id = sanitizeText(req.params.id, 120);
+    const before = store.rooms.length;
+    store.rooms = store.rooms.filter((r) => r.id !== id);
+    if (store.rooms.length === before) {
+      res.status(404).json({ error: 'Room not found.' });
+      return;
+    }
+    store.animationBindings = store.animationBindings.filter((b) => b.target !== `room:${id}`);
+    saveStore(store);
+    res.json({ ok: true, storefront: buildPublicStorefront() });
+  });
+
+  /* -------- DYNAMIC VIDEOS CRUD -------- */
+  app.post('/api/admin/videos', requireAdmin, (req, res) => {
+    const title = sanitizeText(req.body?.title, 140);
+    const videoUrl = sanitizeVideoUrl(req.body?.videoUrl);
+    if (!title || !videoUrl) {
+      res.status(400).json({ error: 'Video title and valid video URL (MP4, YouTube, or Vimeo) are required.' });
+      return;
+    }
+    const animLink = sanitizeVideoUrl(req.body?.animationLink);
+    const analyzed = animLink ? analyzeAnimationLinkDeterministic(animLink, 'videos-section') : null;
+    const video: StoreVideo = {
+      id: `vid-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+      title,
+      caption: sanitizeText(req.body?.caption, 300) || undefined,
+      videoUrl,
+      posterUrl: sanitizeImageUrl(req.body?.posterUrl),
+      roomId: sanitizeText(req.body?.roomId, 120) || 'gallery',
+      autoplayMuted: Boolean(req.body?.autoplayMuted),
+      animationLink: animLink,
+      animationPreset: VALID_ANIMATION_PRESETS.includes(req.body?.animationPreset)
+        ? (req.body.animationPreset as AnimationPresetId)
+        : analyzed?.preset,
+      glowColor: sanitizeHexColor(req.body?.glowColor, analyzed?.glowColor || '#ffffff'),
+      visible: req.body?.visible !== false,
+      order: store.videos.length + 1,
+    };
+    store.videos.push(video);
+    saveStore(store);
+    res.status(201).json({ ok: true, video, storefront: buildPublicStorefront() });
+  });
+
+  app.put('/api/admin/videos/:id', requireAdmin, (req, res) => {
+    const id = sanitizeText(req.params.id, 120);
+    const idx = store.videos.findIndex((v) => v.id === id);
+    if (idx === -1) {
+      res.status(404).json({ error: 'Video not found.' });
+      return;
+    }
+    const current = store.videos[idx];
+    const nextUrl =
+      req.body?.videoUrl !== undefined ? sanitizeVideoUrl(req.body.videoUrl) : current.videoUrl;
+    if (!nextUrl) {
+      res.status(400).json({ error: 'Valid video URL is required.' });
+      return;
+    }
+    const animLink =
+      req.body?.animationLink !== undefined
+        ? sanitizeVideoUrl(req.body.animationLink)
+        : current.animationLink;
+    const analyzed = animLink ? analyzeAnimationLinkDeterministic(animLink, 'videos-section') : null;
+    const updated: StoreVideo = {
+      ...current,
+      title: sanitizeText(req.body?.title, 140) || current.title,
+      caption:
+        req.body?.caption !== undefined
+          ? sanitizeText(req.body.caption, 300) || undefined
+          : current.caption,
+      videoUrl: nextUrl,
+      posterUrl:
+        req.body?.posterUrl !== undefined ? sanitizeImageUrl(req.body.posterUrl) : current.posterUrl,
+      roomId:
+        req.body?.roomId !== undefined ? sanitizeText(req.body.roomId, 120) || 'gallery' : current.roomId,
+      autoplayMuted:
+        typeof req.body?.autoplayMuted === 'boolean' ? req.body.autoplayMuted : current.autoplayMuted,
+      animationLink: animLink,
+      animationPreset:
+        req.body?.animationPreset !== undefined
+          ? VALID_ANIMATION_PRESETS.includes(req.body.animationPreset)
+            ? (req.body.animationPreset as AnimationPresetId)
+            : analyzed?.preset
+          : current.animationPreset,
+      glowColor:
+        req.body?.glowColor !== undefined
+          ? sanitizeHexColor(req.body.glowColor, '#ffffff')
+          : current.glowColor || '#ffffff',
+      visible: typeof req.body?.visible === 'boolean' ? req.body.visible : current.visible,
+      order: Number.isFinite(Number(req.body?.order)) ? Number(req.body.order) : current.order,
+    };
+    store.videos[idx] = updated;
+    saveStore(store);
+    res.json({ ok: true, video: updated, storefront: buildPublicStorefront() });
+  });
+
+  app.delete('/api/admin/videos/:id', requireAdmin, (req, res) => {
+    const id = sanitizeText(req.params.id, 120);
+    const before = store.videos.length;
+    store.videos = store.videos.filter((v) => v.id !== id);
+    if (store.videos.length === before) {
+      res.status(404).json({ error: 'Video not found.' });
+      return;
+    }
+    saveStore(store);
+    res.json({ ok: true, storefront: buildPublicStorefront() });
+  });
+
+  /* -------- UNIVERSAL LINK-TO-ANIMATION ENGINE -------- */
+  app.post('/api/admin/animations/analyze', requireAdmin, async (req, res) => {
+    const sourceUrl = sanitizeVideoUrl(req.body?.sourceUrl);
+    const target = sanitizeText(req.body?.target, 120);
+    if (!sourceUrl) {
+      res.status(400).json({ error: 'Please paste a valid animation link (https://...).' });
+      return;
+    }
+
+    const fallback = analyzeAnimationLinkDeterministic(sourceUrl, target);
+
+    if (!ai) {
+      res.json(fallback);
+      return;
+    }
+
+    try {
+      const resp = await ai.models.generateContent({
+        model: 'gemini-4-hydrogen',
+        contents: `Map this animation reference link to one pure motion style for our website element "${target || 'element'}".
+Link: ${sourceUrl}
+IMPORTANT: NEVER copy or mention any words, brand names, or logos from the link. Return strictly valid JSON with keys:
+- "preset": one of ${JSON.stringify(VALID_ANIMATION_PRESETS)}
+- "scope": one of ["letter", "word", "line", "element"]
+- "speed": one of ["slow", "normal", "fast"]
+- "glowColor": hex color string like "#ffffff" or "#E5BC4A" or "#16B753" or "#8CB4FF"`,
+        config: {
+          responseMimeType: 'application/json',
+        },
+      });
+      const parsed = JSON.parse(resp.text || '{}') as Partial<{
+        preset: AnimationPresetId;
+        scope: AnimationScope;
+        speed: AnimationSpeed;
+        glowColor: string;
+      }>;
+      res.json({
+        preset: VALID_ANIMATION_PRESETS.includes(parsed.preset as AnimationPresetId)
+          ? parsed.preset
+          : fallback.preset,
+        scope: VALID_ANIMATION_SCOPES.includes(parsed.scope as AnimationScope)
+          ? parsed.scope
+          : fallback.scope,
+        speed: VALID_ANIMATION_SPEEDS.includes(parsed.speed as AnimationSpeed)
+          ? parsed.speed
+          : fallback.speed,
+        glowColor: sanitizeHexColor(parsed.glowColor, fallback.glowColor),
+      });
+    } catch {
+      res.json(fallback);
+    }
+  });
+
+  app.post('/api/admin/animations', requireAdmin, (req, res) => {
+    const target = sanitizeText(req.body?.target, 120);
+    const sourceUrl = sanitizeVideoUrl(req.body?.sourceUrl);
+    if (!target || !sourceUrl) {
+      res.status(400).json({ error: 'Target element and a valid animation link are required.' });
+      return;
+    }
+    const customLineMatch =
+      target === 'custom-line' ? sanitizeText(req.body?.customLineMatch, 160) : undefined;
+    if (target === 'custom-line' && !customLineMatch) {
+      res.status(400).json({ error: 'Enter the exact line or phrase on your website to animate.' });
+      return;
+    }
+
+    const analyzed = analyzeAnimationLinkDeterministic(sourceUrl, target);
+    const preset: AnimationPresetId = VALID_ANIMATION_PRESETS.includes(req.body?.preset)
+      ? req.body.preset
+      : analyzed.preset;
+    const scope: AnimationScope = VALID_ANIMATION_SCOPES.includes(req.body?.scope)
+      ? req.body.scope
+      : analyzed.scope;
+    const speed: AnimationSpeed = VALID_ANIMATION_SPEEDS.includes(req.body?.speed)
+      ? req.body.speed
+      : 'normal';
+    const glowColor = sanitizeHexColor(req.body?.glowColor, analyzed.glowColor);
+    const enabled = req.body?.enabled !== false;
+    const idParam = sanitizeText(req.body?.id, 120);
+
+    const existingIdx = store.animationBindings.findIndex((b) =>
+      idParam
+        ? b.id === idParam
+        : target === 'custom-line'
+          ? b.target === 'custom-line' &&
+            (b.customLineMatch || '').toLowerCase() === (customLineMatch || '').toLowerCase()
+          : b.target === target
+    );
+
+    const binding: AnimationBinding = {
+      id:
+        existingIdx >= 0
+          ? store.animationBindings[existingIdx].id
+          : `anim-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+      target,
+      label: sanitizeText(req.body?.label, 100) || undefined,
+      customLineMatch,
+      sourceUrl,
+      preset,
+      scope,
+      speed,
+      glowColor,
+      enabled,
+      updatedAt: new Date().toISOString(),
+    };
+
+    if (existingIdx >= 0) {
+      store.animationBindings[existingIdx] = binding;
+    } else {
+      store.animationBindings.unshift(binding);
+    }
+
+    saveStore(store);
+    res.status(201).json({ ok: true, binding, storefront: buildPublicStorefront() });
+  });
+
+  app.put('/api/admin/animations', requireAdmin, (req, res) => {
+    const rawList = Array.isArray(req.body?.animationBindings) ? req.body.animationBindings : [];
+    const cleaned: AnimationBinding[] = rawList
+      .slice(0, 50)
+      .map((item: Record<string, unknown>, idx: number) => {
+        const sourceUrl = sanitizeVideoUrl(item?.sourceUrl) || 'https://pin.it/5rGl5wku3';
+        const target = sanitizeText(item?.target, 120) || 'logo';
+        const fallback = analyzeAnimationLinkDeterministic(sourceUrl, target);
+        return {
+          id: sanitizeText(item?.id, 120) || `anim-${idx + 1}`,
+          target,
+          label: sanitizeText(item?.label, 100) || undefined,
+          customLineMatch:
+            target === 'custom-line' ? sanitizeText(item?.customLineMatch, 160) || undefined : undefined,
+          sourceUrl,
+          preset: VALID_ANIMATION_PRESETS.includes(item?.preset as AnimationPresetId)
+            ? (item.preset as AnimationPresetId)
+            : fallback.preset,
+          scope: VALID_ANIMATION_SCOPES.includes(item?.scope as AnimationScope)
+            ? (item.scope as AnimationScope)
+            : fallback.scope,
+          speed: VALID_ANIMATION_SPEEDS.includes(item?.speed as AnimationSpeed)
+            ? (item.speed as AnimationSpeed)
+            : 'normal',
+          glowColor: sanitizeHexColor(item?.glowColor, fallback.glowColor),
+          enabled: item?.enabled !== false,
+          updatedAt: new Date().toISOString(),
+        };
+      });
+    store.animationBindings = cleaned;
+    saveStore(store);
+    res.json({ ok: true, animationBindings: store.animationBindings, storefront: buildPublicStorefront() });
+  });
+
+  app.delete('/api/admin/animations/:id', requireAdmin, (req, res) => {
+    const id = sanitizeText(req.params.id, 120);
+    const before = store.animationBindings.length;
+    store.animationBindings = store.animationBindings.filter((b) => b.id !== id);
+    if (store.animationBindings.length === before) {
+      res.status(404).json({ error: 'Animation binding not found.' });
+      return;
+    }
+    saveStore(store);
+    res.json({ ok: true, storefront: buildPublicStorefront() });
   });
 
   app.patch('/api/admin/orders/:orderRef', requireAdmin, (req, res) => {

@@ -29,7 +29,10 @@ import {
   BlogArticle,
   HeroSlide,
   StoreSettings,
+  StoreRoom,
+  StoreVideo,
   StorefrontData,
+  AnimationBinding,
   VisualStyle,
   formatPKR,
 } from './data/catalog';
@@ -59,6 +62,7 @@ import {
 } from './components/EcommercePages';
 import { AdminDashboard, AdminGateScreen } from './components/AdminPanel';
 import {
+  AnimatedBindingBox,
   AnimatedWordText,
   AnimatedLetterText,
   ScrollRevealSection,
@@ -66,6 +70,7 @@ import {
   FlyToCartOverlay,
   FlyingCartItem,
   IntroSplashScreen,
+  VideoPlayerFrame,
 } from './components/StoreAnimations';
 
 interface AdminStatusResponse {
@@ -139,6 +144,9 @@ export default function App() {
   const [storeHeroSlides, setStoreHeroSlides] = useState<HeroSlide[]>(DEFAULT_HERO_SLIDES);
   const [storeSettings, setStoreSettings] = useState<StoreSettings>(DEFAULT_STORE_SETTINGS);
   const [serverReviews, setServerReviews] = useState<Record<string, ProductReview[]>>({});
+  const [storeRooms, setStoreRooms] = useState<StoreRoom[]>([]);
+  const [storeVideos, setStoreVideos] = useState<StoreVideo[]>([]);
+  const [storeAnimationBindings, setStoreAnimationBindings] = useState<AnimationBinding[]>([]);
 
   const [cartItems, setCartItems] = useState<CartItem[]>(() => {
     try {
@@ -212,6 +220,29 @@ export default function App() {
     return {};
   });
 
+  const [isDarkMode, setIsDarkMode] = useState<boolean>(() => {
+    try {
+      const saved = window.localStorage.getItem('karar_matab_dark_mode_v1');
+      if (saved !== null) return JSON.parse(saved);
+    } catch {
+      // ignore
+    }
+    return false;
+  });
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem('karar_matab_dark_mode_v1', JSON.stringify(isDarkMode));
+      if (isDarkMode) {
+        document.documentElement.classList.add('dark-theme');
+      } else {
+        document.documentElement.classList.remove('dark-theme');
+      }
+    } catch {
+      // ignore
+    }
+  }, [isDarkMode]);
+
   useEffect(() => {
     try {
       window.localStorage.setItem('karar_matab_cart_v1', JSON.stringify(cartItems));
@@ -263,6 +294,9 @@ export default function App() {
     }
     if (data.settings) setStoreSettings(data.settings);
     if (data.reviews && typeof data.reviews === 'object') setServerReviews(data.reviews);
+    if (Array.isArray(data.rooms)) setStoreRooms(data.rooms);
+    if (Array.isArray(data.videos)) setStoreVideos(data.videos);
+    if (Array.isArray(data.animationBindings)) setStoreAnimationBindings(data.animationBindings);
   };
 
   const fetchBackendState = async (tokenOverride?: string | null) => {
@@ -611,6 +645,18 @@ export default function App() {
     [recentlyViewedIds, storeProducts]
   );
 
+  const visibleRooms = useMemo(
+    () => storeRooms.filter((r) => r.visible !== false).sort((a, b) => (a.order || 0) - (b.order || 0)),
+    [storeRooms]
+  );
+  const galleryVideos = useMemo(
+    () =>
+      storeVideos
+        .filter((v) => v.visible !== false && (!v.roomId || v.roomId === 'gallery'))
+        .sort((a, b) => (a.order || 0) - (b.order || 0)),
+    [storeVideos]
+  );
+
   const activeProduct =
     storeProducts.find((p) => p.id === activeProductId) || storeProducts[0] || PRODUCTS[0];
 
@@ -789,6 +835,9 @@ export default function App() {
         onOpenWhatsAppOrder={() => setCartOpen(true)}
         currentPage={currentPage}
         introReady={!showIntroSplash}
+        isDarkMode={isDarkMode}
+        onToggleDarkMode={() => setIsDarkMode((prev) => !prev)}
+        animationBindings={storeAnimationBindings}
         onNavigate={(page) => {
           if (page === 'remedies') setActiveCategory('all');
           navigate(page);
@@ -804,6 +853,7 @@ export default function App() {
         transition={{ duration: 0.65, ease: [0.16, 1, 0.3, 1] }}
         className="flex-1"
       >
+        <AnimatedBindingBox targetId="page-wrapper" bindings={storeAnimationBindings}>
         {currentPage === 'remedies' && (
           <RemediesPage
             products={storeProducts}
@@ -962,6 +1012,7 @@ export default function App() {
                   <ChevronRight className="w-4 h-4" />
                 </button>
 
+                <AnimatedBindingBox targetId="hero-section" bindings={storeAnimationBindings}>
                 <div className="grid grid-cols-1 lg:grid-cols-12 items-center gap-4 sm:px-8">
                   <div className="lg:col-span-6 space-y-5">
                     <div className="flex flex-wrap items-center gap-4 sm:gap-5">
@@ -973,6 +1024,8 @@ export default function App() {
                         delay={0.1}
                         stagger={0.02}
                         splitBy="letter"
+                        targetId="hero-heading"
+                        bindings={storeAnimationBindings}
                         highlightWords={['Pure', 'Shilajit', 'Majoon', 'Kalonji', 'Jari', 'Bootiyan', '30%', 'Free', 'Natural']}
                         highlightClassName="text-[#E5BC4A]"
                         className="text-3xl sm:text-[44px] font-extrabold leading-[1.12] tracking-tight whitespace-pre-line text-white drop-shadow"
@@ -1055,6 +1108,7 @@ export default function App() {
                     <HeroApothecaryComposition />
                   </motion.div>
                 </div>
+                </AnimatedBindingBox>
 
                 {/* Slide Indicators */}
                 <div className="flex items-center justify-center gap-2 mt-2">
@@ -1081,9 +1135,12 @@ export default function App() {
                   text="Shop by Health Category"
                   triggerOnView
                   splitBy="letter"
+                  targetId="category-heading"
+                  bindings={storeAnimationBindings}
                   className="text-[22px] sm:text-[26px] font-bold text-center text-[#161717] tracking-tight mb-6"
                 />
 
+                <AnimatedBindingBox targetId="category-cards" bindings={storeAnimationBindings}>
                 <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4 sm:gap-6">
                   {storeCategories.map((cat, idx) => (
                     <motion.button
@@ -1120,6 +1177,7 @@ export default function App() {
                     </motion.button>
                   ))}
                 </div>
+                </AnimatedBindingBox>
               </div>
             </ScrollRevealSection>
 
@@ -1131,9 +1189,12 @@ export default function App() {
                   text="Today's Deals"
                   triggerOnView
                   splitBy="letter"
+                  targetId="deals-heading"
+                  bindings={storeAnimationBindings}
                   className="text-[22px] sm:text-[26px] font-bold text-center text-[#161717] tracking-tight mb-5"
                 />
 
+                <AnimatedBindingBox targetId="deals-cards" bindings={storeAnimationBindings}>
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-5">
                   {/* Bundle Deals Card */}
                   <motion.div
@@ -1269,6 +1330,7 @@ export default function App() {
                     </div>
                   </motion.div>
                 </div>
+                </AnimatedBindingBox>
               </div>
             </ScrollRevealSection>
 
@@ -1280,9 +1342,12 @@ export default function App() {
                   text="Build Your Custom Herbal Basket — Pick Any 3 & Save 30%"
                   triggerOnView
                   splitBy="letter"
+                  targetId="baskets-heading"
+                  bindings={storeAnimationBindings}
                   className="font-serif-display text-2xl sm:text-3xl font-bold text-center text-[#132A1D] mb-7 text-balance"
                 />
 
+                <AnimatedBindingBox targetId="baskets-cards" bindings={storeAnimationBindings}>
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
                   {storePresets.map((preset, idx) => (
                     <motion.div
@@ -1327,6 +1392,7 @@ export default function App() {
                     </motion.div>
                   ))}
                 </div>
+                </AnimatedBindingBox>
               </div>
             </ScrollRevealSection>
 
@@ -1545,9 +1611,12 @@ export default function App() {
                   text="Bestselling Herbal Products & Flash Offers"
                   triggerOnView
                   splitBy="letter"
+                  targetId="bestsellers-heading"
+                  bindings={storeAnimationBindings}
                   className="text-[22px] sm:text-[26px] font-bold text-center text-[#161717] tracking-tight mb-5"
                 />
 
+                <AnimatedBindingBox targetId="bestsellers-cards" bindings={storeAnimationBindings}>
                 <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 sm:gap-3">
                   {bestsellers.map((product, idx) => {
                     const bestImg = product.customImage || (idx < 6 ? `/assets/extracted/best_${idx + 1}.png` : '');
@@ -1630,8 +1699,226 @@ export default function App() {
                     );
                   })}
                 </div>
+                </AnimatedBindingBox>
               </div>
             </ScrollRevealSection>
+
+            {/* 6B. DYNAMIC SHOWCASE ROOMS (ADDED FROM BACKEND ADMIN) */}
+            {visibleRooms.length > 0 && (
+              <ScrollRevealSection className="bg-[#FAF8F4] py-10 sm:py-12">
+                <AnimatedBindingBox targetId="rooms-section" bindings={storeAnimationBindings}>
+                  <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
+                    <div className="text-center">
+                      <AnimatedWordText
+                        as="h2"
+                        text="Explore Our Herbal Rooms"
+                        triggerOnView
+                        splitBy="letter"
+                        bindings={storeAnimationBindings}
+                        className="text-2xl sm:text-3xl font-bold text-[#132A1D]"
+                      />
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                      {visibleRooms.map((room) => {
+                        const roomVideos = storeVideos.filter(
+                          (v) => v.visible !== false && v.roomId === room.id
+                        );
+                        const studioRoomBinding = storeAnimationBindings.find(
+                          (b) => b.enabled && b.target === `room:${room.id}`
+                        );
+                        const fallbackRoomBinding: AnimationBinding | undefined =
+                          studioRoomBinding ||
+                          (room.animationPreset
+                            ? {
+                                id: `room-inline-${room.id}`,
+                                target: `room:${room.id}`,
+                                sourceUrl: room.animationLink || 'room-inline',
+                                preset: room.animationPreset,
+                                scope: room.animationScope || 'letter',
+                                speed: 'normal',
+                                glowColor: room.glowColor || '#ffffff',
+                                enabled: true,
+                              }
+                            : undefined);
+
+                        const themeCardClass =
+                          room.layoutTheme === 'emerald'
+                            ? 'bg-[#0B4624] text-white border-[#1C643A]'
+                            : room.layoutTheme === 'gold'
+                              ? 'bg-[#F4E5C3] text-[#15241B] border-[#DFCCA0]'
+                              : room.layoutTheme === 'obsidian'
+                                ? 'bg-[#101814] text-white border-[#2A3F33]'
+                                : 'bg-white text-[#15241B] border-[#EAE1CB]';
+
+                        const subTextClass =
+                          room.layoutTheme === 'emerald' || room.layoutTheme === 'obsidian'
+                            ? 'text-[#D6E7DA]'
+                            : 'text-[#4F5D53]';
+
+                        return (
+                          <AnimatedBindingBox
+                            key={room.id}
+                            binding={fallbackRoomBinding}
+                            className={`rounded-2xl border p-5 sm:p-6 shadow-md space-y-4 ${themeCardClass}`}
+                          >
+                            <div className="flex items-start justify-between gap-3">
+                              <div className="min-w-0">
+                                {room.badge && (
+                                  <span className="inline-block px-2.5 py-0.5 rounded-full bg-[#E5BC4A] text-[#112A1C] text-[11px] font-bold mb-2">
+                                    {room.badge}
+                                  </span>
+                                )}
+                                <AnimatedWordText
+                                  as="h3"
+                                  text={room.title}
+                                  triggerOnView
+                                  binding={fallbackRoomBinding}
+                                  bindings={storeAnimationBindings}
+                                  className="text-xl font-extrabold leading-snug"
+                                />
+                                {room.subtitle && (
+                                  <AnimatedWordText
+                                    as="p"
+                                    text={room.subtitle}
+                                    triggerOnView
+                                    bindings={storeAnimationBindings}
+                                    splitBy="word"
+                                    className={`text-xs sm:text-sm font-medium mt-1 ${subTextClass}`}
+                                  />
+                                )}
+                              </div>
+                            </div>
+
+                            {room.imageUrl && (
+                              <div className="w-full h-52 rounded-xl overflow-hidden bg-black/10">
+                                <img
+                                  src={room.imageUrl}
+                                  alt={room.title}
+                                  referrerPolicy="no-referrer"
+                                  className="w-full h-full object-cover"
+                                />
+                              </div>
+                            )}
+
+                            {room.videoUrl && (
+                              <VideoPlayerFrame
+                                videoUrl={room.videoUrl}
+                                title={room.title}
+                                posterUrl={room.imageUrl}
+                                className="w-full aspect-video rounded-xl overflow-hidden bg-black shadow-sm"
+                              />
+                            )}
+
+                            {roomVideos.length > 0 && (
+                              <div className="space-y-3 pt-1">
+                                {roomVideos.map((rv) => (
+                                  <div key={rv.id} className="space-y-1.5">
+                                    <VideoPlayerFrame
+                                      videoUrl={rv.videoUrl}
+                                      title={rv.title}
+                                      posterUrl={rv.posterUrl}
+                                      autoplayMuted={Boolean(rv.autoplayMuted)}
+                                      className="w-full aspect-video rounded-xl overflow-hidden bg-black shadow-sm"
+                                    />
+                                    <div className="text-xs font-bold">{rv.title}</div>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+
+                            {room.description && (
+                              <p className={`text-xs sm:text-sm leading-relaxed ${subTextClass}`}>
+                                {room.description}
+                              </p>
+                            )}
+
+                            {room.ctaLabel && (
+                              <div>
+                                <button
+                                  type="button"
+                                  onClick={() => navigate(room.ctaPage || 'remedies')}
+                                  className="px-4 py-2 rounded-md bg-[#E5BC4A] hover:bg-[#ECC864] text-[#112A1C] text-xs font-bold transition-colors cursor-pointer"
+                                >
+                                  {room.ctaLabel}
+                                </button>
+                              </div>
+                            )}
+                          </AnimatedBindingBox>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </AnimatedBindingBox>
+              </ScrollRevealSection>
+            )}
+
+            {/* 6C. DYNAMIC VIDEO GALLERY (ADDED FROM BACKEND ADMIN) */}
+            {galleryVideos.length > 0 && (
+              <ScrollRevealSection className="bg-white py-10 sm:py-12">
+                <AnimatedBindingBox targetId="videos-section" bindings={storeAnimationBindings}>
+                  <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
+                    <div className="text-center">
+                      <AnimatedWordText
+                        as="h2"
+                        text="Karar Matab Video Showcase"
+                        triggerOnView
+                        splitBy="letter"
+                        bindings={storeAnimationBindings}
+                        className="text-2xl sm:text-3xl font-bold text-[#132A1D]"
+                      />
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                      {galleryVideos.map((vid) => {
+                        const vidBinding: AnimationBinding | undefined = vid.animationPreset
+                          ? {
+                              id: `vid-inline-${vid.id}`,
+                              target: 'videos-section',
+                              sourceUrl: vid.animationLink || 'video-inline',
+                              preset: vid.animationPreset,
+                              scope: 'element',
+                              speed: 'normal',
+                              glowColor: vid.glowColor || '#ffffff',
+                              enabled: true,
+                            }
+                          : undefined;
+                        return (
+                          <AnimatedBindingBox
+                            key={vid.id}
+                            binding={vidBinding}
+                            className="bg-white border border-[#EAEAE5] rounded-2xl p-4 shadow-xs space-y-3"
+                          >
+                            <VideoPlayerFrame
+                              videoUrl={vid.videoUrl}
+                              title={vid.title}
+                              posterUrl={vid.posterUrl}
+                              autoplayMuted={Boolean(vid.autoplayMuted)}
+                              className="w-full aspect-video rounded-xl overflow-hidden bg-black"
+                            />
+                            <div>
+                              <AnimatedWordText
+                                as="h3"
+                                text={vid.title}
+                                triggerOnView
+                                bindings={storeAnimationBindings}
+                                splitBy="word"
+                                className="text-sm font-bold text-[#15241B]"
+                              />
+                              {vid.caption && (
+                                <p className="text-xs text-[#5E6D62] mt-1 leading-relaxed">
+                                  {vid.caption}
+                                </p>
+                              )}
+                            </div>
+                          </AnimatedBindingBox>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </AnimatedBindingBox>
+              </ScrollRevealSection>
+            )}
 
             {/* 7. UPCOMING HERBAL FORMULATIONS — COMING SOON */}
             <ScrollRevealSection className="bg-[#EDD7A3] py-10 sm:py-12">
@@ -1642,11 +1929,14 @@ export default function App() {
                     text="Upcoming Herbal Formulations"
                     triggerOnView
                     splitBy="letter"
+                    targetId="upcoming-heading"
+                    bindings={storeAnimationBindings}
                     className="font-serif-display text-2xl sm:text-3xl font-bold text-[#14271C]"
                   />
                   <p className="text-sm text-[#4F4737] mt-0.5">(Coming Soon)</p>
                 </div>
 
+                <AnimatedBindingBox targetId="upcoming-cards" bindings={storeAnimationBindings}>
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
                   {storeUpcoming.map((item, idx) => {
                     const isNotified = notifiedIds.includes(item.id);
@@ -1695,13 +1985,16 @@ export default function App() {
                     );
                   })}
                 </div>
+                </AnimatedBindingBox>
               </div>
             </ScrollRevealSection>
           </>
         )}
+        </AnimatedBindingBox>
       </motion.main>
 
       {/* 8. FOOTER (Exact 5-column layout matching zoomed screenshot) */}
+      <AnimatedBindingBox targetId="footer" bindings={storeAnimationBindings}>
       <motion.footer
         initial={{ opacity: 0, y: 24 }}
         whileInView={{ opacity: 1, y: 0 }}
@@ -1713,7 +2006,9 @@ export default function App() {
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-8 pb-8 border-b border-[#215438]">
             {/* Col 1: Brand */}
             <div className="lg:col-span-3 flex items-start gap-2.5">
-              <KararLogoMark className="w-11 h-11 shrink-0" />
+              <AnimatedBindingBox targetId="logo" bindings={storeAnimationBindings} className="rounded-full">
+                <KararLogoMark className="w-11 h-11 shrink-0" />
+              </AnimatedBindingBox>
               <div>
                 <button
                   type="button"
@@ -1725,6 +2020,8 @@ export default function App() {
                     text={`${storeSettings.brandName.split(' ').slice(0, 1).join(' ') || 'Karar'}\n${storeSettings.brandName.split(' ').slice(1).join(' ') || 'Matab'}`}
                     triggerOnView
                     splitBy="letter"
+                    targetId="brand-name"
+                    bindings={storeAnimationBindings}
                   />
                 </button>
                 <p className="mt-2 text-xs text-[#C7D9CA] leading-relaxed max-w-[210px]">
@@ -1855,6 +2152,7 @@ export default function App() {
           </div>
         </div>
       </motion.footer>
+      </AnimatedBindingBox>
 
       {/* Floating Admin Return Control — ONLY visible to an already-authenticated admin in memory */}
       {Boolean(adminToken) && (

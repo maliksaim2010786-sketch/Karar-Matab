@@ -1,4 +1,5 @@
 import React from 'react';
+import { motion } from 'motion/react';
 import { VisualStyle } from '../data/catalog';
 
 export function KararLogoMark({ className = 'w-10 h-10' }: { className?: string }) {
@@ -280,14 +281,25 @@ export function StarburstBadge({
   bottomText: string;
 }) {
   return (
-    <div className="relative w-24 h-24 sm:w-[104px] sm:h-[104px] flex items-center justify-center shrink-0 select-none">
-      <svg viewBox="0 0 120 120" className="w-full h-full drop-shadow-md" aria-hidden="true">
-        <path
-          d="M60 4 L69 13 L81 8 L86 20 L99 19 L99 32 L111 36 L106 48 L116 56 L107 66 L113 78 L101 83 L102 96 L89 96 L86 109 L74 104 L66 115 L56 107 L45 114 L39 102 L26 104 L25 91 L12 88 L17 76 L7 68 L15 58 L9 46 L21 41 L19 28 L32 28 L35 15 L47 20 L54 9 Z"
-          fill="#E5BC4A"
-        />
-      </svg>
-      <div className="absolute inset-0 flex flex-col items-center justify-center text-[#122618] leading-none">
+    <div className="relative w-24 h-24 sm:w-[102px] sm:h-[102px] flex items-center justify-center shrink-0 select-none rounded-full p-1 border-2 animate-neon-ring overflow-hidden bg-[#E5BC4A]/10">
+      <motion.div
+        animate={{ rotate: 360 }}
+        transition={{ duration: 10, repeat: Infinity, ease: 'linear' }}
+        style={{ transform: 'translateZ(0)', backfaceVisibility: 'hidden' }}
+        className="absolute inset-0 w-full h-full flex items-center justify-center p-0.5"
+      >
+        <svg
+          viewBox="0 0 120 120"
+          className="w-full h-full"
+          aria-hidden="true"
+        >
+          <path
+            d="M60 4 L69 13 L81 8 L86 20 L99 19 L99 32 L111 36 L106 48 L116 56 L107 66 L113 78 L101 83 L102 96 L89 96 L86 109 L74 104 L66 115 L56 107 L45 114 L39 102 L26 104 L25 91 L12 88 L17 76 L7 68 L15 58 L9 46 L21 41 L19 28 L32 28 L35 15 L47 20 L54 9 Z"
+            fill="#E5BC4A"
+          />
+        </svg>
+      </motion.div>
+      <div className="absolute inset-0 flex flex-col items-center justify-center text-[#122618] leading-none pointer-events-none z-10">
         <span className="text-[12px] font-bold tracking-tight">{topText}</span>
         <span className="text-[26px] font-extrabold tracking-tight my-0.5 tabular-nums">
           {mainText}

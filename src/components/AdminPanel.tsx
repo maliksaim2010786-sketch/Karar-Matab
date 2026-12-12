@@ -20,9 +20,11 @@ import {
   Eye,
   EyeOff,
   Flame,
+  Layers,
   LayoutDashboard,
   LayoutGrid,
   Leaf,
+  Link2,
   List,
   Lock,
   LogIn,
@@ -31,7 +33,9 @@ import {
   MapPin,
   Menu,
   Package,
+  Palette,
   Phone,
+  Play,
   Plus,
   RefreshCw,
   Search,
@@ -45,9 +49,15 @@ import {
   Truck,
   User,
   Users,
+  Video,
+  Wand2,
   X,
 } from 'lucide-react';
 import type {
+  AnimationBinding,
+  AnimationPresetId,
+  AnimationScope,
+  AnimationSpeed,
   BlogArticle,
   CategoryId,
   ConsultationRecord,
@@ -56,18 +66,28 @@ import type {
   NewsletterSubscriber,
   OrderRecord,
   Product,
+  RoomLayoutTheme,
+  StoreRoom,
   StoreSettings,
+  StoreVideo,
   StorefrontData,
   VisualStyle,
 } from '../data/catalog';
 import {
+  ANIMATION_PRESET_OPTIONS,
+  ANIMATION_TARGET_OPTIONS,
   formatPKR,
   getDefaultTrackingLocation,
   getOrderPaymentStatus,
   getPaymentMethodLabel,
 } from '../data/catalog';
 import { KararLogoMark, ProductVisual, StarburstBadge } from './ApothecaryArt';
-import { AnimatedWordText } from './StoreAnimations';
+import {
+  AnimatedBindingBox,
+  AnimatedWordText,
+  VideoPlayerFrame,
+  resolveAnimationFromLink,
+} from './StoreAnimations';
 import { downloadOrderReceipt } from './OrderTrackingReceipt';
 
 const VISUAL_OPTIONS: { value: VisualStyle; label: string }[] = [
@@ -820,6 +840,9 @@ type AdminTab =
   | 'overview'
   | 'products'
   | 'hero'
+  | 'rooms'
+  | 'videos'
+  | 'animations'
   | 'orders'
   | 'consults'
   | 'blog'
@@ -880,6 +903,41 @@ export function AdminDashboard({
     { id: string; name: string; visual: VisualStyle }[]
   >([]);
 
+  // Rooms Builder state
+  const [roomsList, setRoomsList] = useState<StoreRoom[]>([]);
+  const [editingRoom, setEditingRoom] = useState<Partial<StoreRoom> | null>(null);
+  const [isNewRoom, setIsNewRoom] = useState(false);
+
+  // Videos Manager state
+  const [videosList, setVideosList] = useState<StoreVideo[]>([]);
+  const [editingVideo, setEditingVideo] = useState<Partial<StoreVideo> | null>(null);
+  const [isNewVideo, setIsNewVideo] = useState(false);
+
+  // Universal Animation Link Studio state
+  const [animationsList, setAnimationsList] = useState<AnimationBinding[]>([]);
+  const [animForm, setAnimForm] = useState<{
+    id?: string;
+    target: string;
+    customLineMatch: string;
+    sourceUrl: string;
+    preset: AnimationPresetId;
+    scope: AnimationScope;
+    speed: AnimationSpeed;
+    glowColor: string;
+    enabled: boolean;
+  }>({
+    target: 'logo',
+    customLineMatch: '',
+    sourceUrl: '',
+    preset: 'neon-glow-pulse',
+    scope: 'letter',
+    speed: 'normal',
+    glowColor: '#ffffff',
+    enabled: true,
+  });
+  const [analyzingLink, setAnalyzingLink] = useState(false);
+  const [previewReplayKey, setPreviewReplayKey] = useState(0);
+
   // Blog split editor state
   const [blogDraft, setBlogDraft] = useState<BlogArticle[]>([]);
   const [activeArticleId, setActiveArticleId] = useState<string | null>(null);
@@ -938,6 +996,9 @@ export function AdminDashboard({
       setHeroSlidesDraft(data.storefront.heroSlides || []);
       setPresetsDraft(data.storefront.presets || []);
       setUpcomingDraft(data.storefront.upcoming || []);
+      setRoomsList(data.storefront.rooms || []);
+      setVideosList(data.storefront.videos || []);
+      setAnimationsList(data.storefront.animationBindings || []);
       const loadedBlog: BlogArticle[] = data.storefront.blogArticles || [];
       setBlogDraft(loadedBlog);
       setActiveArticleId((prev) =>
@@ -1334,6 +1395,289 @@ export function AdminDashboard({
     }
   };
 
+  /* -------- Rooms Builder Handlers -------- */
+  const openNewRoom = () => {
+    setIsNewRoom(true);
+    setEditingRoom({
+      title: '',
+      subtitle: '',
+      description: '',
+      badge: 'Featured Room',
+      imageUrl: '',
+      videoUrl: '',
+      ctaLabel: 'Explore Remedies',
+      ctaPage: 'remedies',
+      layoutTheme: 'emerald',
+      animationLink: '',
+      animationPreset: 'neon-glow-pulse',
+      animationScope: 'letter',
+      glowColor: '#ffffff',
+      visible: true,
+    });
+  };
+
+  const openEditRoom = (room: StoreRoom) => {
+    setIsNewRoom(false);
+    setEditingRoom({ ...room });
+  };
+
+  const handleSaveRoom = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingRoom || !editingRoom.title?.trim()) {
+      flashError('Room title is required.');
+      return;
+    }
+    setSaving(true);
+    try {
+      const url = isNewRoom ? '/api/admin/rooms' : `/api/admin/rooms/${editingRoom.id}`;
+      const method = isNewRoom ? 'POST' : 'PUT';
+      const res = await fetch(url, {
+        method,
+        headers: authHeaders(),
+        body: JSON.stringify(editingRoom),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        flashError(data?.error || 'Could not save room.');
+        return;
+      }
+      if (data.storefront) {
+        setStorefront(data.storefront);
+        setRoomsList(data.storefront.rooms || []);
+        onStorefrontUpdated(data.storefront);
+      }
+      setEditingRoom(null);
+      flashSuccess(isNewRoom ? 'New Room added to website!' : 'Room updated live.');
+    } catch {
+      flashError('Network error saving room.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDeleteRoom = async (id: string) => {
+    setSaving(true);
+    try {
+      const res = await fetch(`/api/admin/rooms/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+        headers: authHeaders(),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        flashError(data?.error || 'Could not delete room.');
+        return;
+      }
+      if (data.storefront) {
+        setStorefront(data.storefront);
+        setRoomsList(data.storefront.rooms || []);
+        setAnimationsList(data.storefront.animationBindings || []);
+        onStorefrontUpdated(data.storefront);
+      }
+      flashSuccess('Room deleted.');
+    } catch {
+      flashError('Network error deleting room.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  /* -------- Videos Manager Handlers -------- */
+  const openNewVideo = () => {
+    setIsNewVideo(true);
+    setEditingVideo({
+      title: '',
+      caption: '',
+      videoUrl: '',
+      posterUrl: '',
+      roomId: 'gallery',
+      autoplayMuted: false,
+      animationLink: '',
+      animationPreset: 'gold-border-beam',
+      glowColor: '#ffffff',
+      visible: true,
+    });
+  };
+
+  const openEditVideo = (video: StoreVideo) => {
+    setIsNewVideo(false);
+    setEditingVideo({ ...video });
+  };
+
+  const handleSaveVideo = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingVideo || !editingVideo.title?.trim() || !editingVideo.videoUrl?.trim()) {
+      flashError('Video title and URL are required.');
+      return;
+    }
+    setSaving(true);
+    try {
+      const url = isNewVideo ? '/api/admin/videos' : `/api/admin/videos/${editingVideo.id}`;
+      const method = isNewVideo ? 'POST' : 'PUT';
+      const res = await fetch(url, {
+        method,
+        headers: authHeaders(),
+        body: JSON.stringify(editingVideo),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        flashError(data?.error || 'Could not save video.');
+        return;
+      }
+      if (data.storefront) {
+        setStorefront(data.storefront);
+        setVideosList(data.storefront.videos || []);
+        onStorefrontUpdated(data.storefront);
+      }
+      setEditingVideo(null);
+      flashSuccess(isNewVideo ? 'Video published to storefront!' : 'Video updated.');
+    } catch {
+      flashError('Network error saving video.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDeleteVideo = async (id: string) => {
+    setSaving(true);
+    try {
+      const res = await fetch(`/api/admin/videos/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+        headers: authHeaders(),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        flashError(data?.error || 'Could not delete video.');
+        return;
+      }
+      if (data.storefront) {
+        setStorefront(data.storefront);
+        setVideosList(data.storefront.videos || []);
+        onStorefrontUpdated(data.storefront);
+      }
+      flashSuccess('Video removed.');
+    } catch {
+      flashError('Network error deleting video.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  /* -------- Universal Animation-by-Link Studio Handlers -------- */
+  const handleAnalyzeAnimationLink = async (linkOverride?: string, targetOverride?: string) => {
+    const link = (linkOverride ?? animForm.sourceUrl).trim();
+    const tgt = targetOverride ?? animForm.target;
+    if (!link) {
+      flashError('Paste an animation link first (e.g. https://pin.it/...).');
+      return;
+    }
+    // Instant client resolution first for zero-wait responsiveness
+    const instant = resolveAnimationFromLink(link, tgt);
+    setAnimForm((prev) => ({
+      ...prev,
+      preset: instant.preset,
+      scope: instant.scope,
+      speed: instant.speed,
+      glowColor: instant.glowColor,
+    }));
+    setPreviewReplayKey((k) => k + 1);
+
+    setAnalyzingLink(true);
+    try {
+      const res = await fetch('/api/admin/animations/analyze', {
+        method: 'POST',
+        headers: authHeaders(),
+        body: JSON.stringify({ sourceUrl: link, target: tgt }),
+      });
+      if (res.ok) {
+        const analyzed = await res.json();
+        setAnimForm((prev) => ({
+          ...prev,
+          preset: analyzed.preset || prev.preset,
+          scope: analyzed.scope || prev.scope,
+          speed: analyzed.speed || prev.speed,
+          glowColor: analyzed.glowColor || prev.glowColor,
+        }));
+        setPreviewReplayKey((k) => k + 1);
+      }
+    } catch {
+      // instant local mapping already applied cleanly
+    } finally {
+      setAnalyzingLink(false);
+    }
+  };
+
+  const handleSaveAnimationBinding = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!animForm.sourceUrl.trim()) {
+      flashError('Please paste the animation link you want to apply.');
+      return;
+    }
+    if (animForm.target === 'custom-line' && !animForm.customLineMatch.trim()) {
+      flashError('Enter the website line or words where this animation should apply.');
+      return;
+    }
+    setSaving(true);
+    try {
+      const res = await fetch('/api/admin/animations', {
+        method: 'POST',
+        headers: authHeaders(),
+        body: JSON.stringify(animForm),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        flashError(data?.error || 'Could not apply animation binding.');
+        return;
+      }
+      if (data.storefront) {
+        setStorefront(data.storefront);
+        setAnimationsList(data.storefront.animationBindings || []);
+        onStorefrontUpdated(data.storefront);
+      }
+      setAnimForm((prev) => ({ ...prev, id: undefined }));
+      flashSuccess('Animation link applied to website words/logo/page cleanly!');
+    } catch {
+      flashError('Network error saving animation binding.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleToggleAnimationEnabled = async (binding: AnimationBinding) => {
+    try {
+      const res = await fetch('/api/admin/animations', {
+        method: 'POST',
+        headers: authHeaders(),
+        body: JSON.stringify({ ...binding, enabled: !binding.enabled }),
+      });
+      const data = await res.json();
+      if (res.ok && data.storefront) {
+        setStorefront(data.storefront);
+        setAnimationsList(data.storefront.animationBindings || []);
+        onStorefrontUpdated(data.storefront);
+      }
+    } catch {
+      flashError('Could not toggle animation state.');
+    }
+  };
+
+  const handleDeleteAnimationBinding = async (id: string) => {
+    try {
+      const res = await fetch(`/api/admin/animations/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+        headers: authHeaders(),
+      });
+      const data = await res.json();
+      if (res.ok && data.storefront) {
+        setStorefront(data.storefront);
+        setAnimationsList(data.storefront.animationBindings || []);
+        onStorefrontUpdated(data.storefront);
+        flashSuccess('Animation binding removed.');
+      }
+    } catch {
+      flashError('Could not remove animation.');
+    }
+  };
+
   const handleOrderUpdate = async (
     orderRef: string,
     updates: {
@@ -1457,6 +1801,24 @@ export function AdminDashboard({
     { id: 'overview', label: 'Dashboard', icon: <LayoutDashboard className="w-4 h-4" /> },
     { id: 'products', label: 'Products', icon: <Package className="w-4 h-4" /> },
     { id: 'hero', label: 'Hero & Deals', icon: <Sparkles className="w-4 h-4" /> },
+    {
+      id: 'rooms',
+      label: 'Rooms Builder',
+      icon: <Layers className="w-4 h-4" />,
+      badgeCount: roomsList.length,
+    },
+    {
+      id: 'videos',
+      label: 'Videos Manager',
+      icon: <Video className="w-4 h-4" />,
+      badgeCount: videosList.length,
+    },
+    {
+      id: 'animations',
+      label: 'Animation Studio',
+      icon: <Wand2 className="w-4 h-4" />,
+      badgeCount: animationsList.filter((a) => a.enabled).length,
+    },
     {
       id: 'orders',
       label: 'Orders',
@@ -3803,6 +4165,1111 @@ export function AdminDashboard({
                         </div>
                       )}
                     </div>
+                  </div>
+                </div>
+              )}
+
+              {/* ============== 3B. ROOMS BUILDER (ADD / EDIT / ANIMATE ROOMS) ============== */}
+              {tab === 'rooms' && (
+                <div className="space-y-6">
+                  <div className="bg-[#0A2213] border border-[#1A4228] rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div>
+                      <h2 className="text-base font-bold text-white flex items-center gap-2">
+                        <Layers className="w-4 h-4 text-[#E5BC4A]" />
+                        <span>Dynamic Website Rooms Builder</span>
+                      </h2>
+                      <p className="text-xs text-[#8EB098] mt-1">
+                        Add custom rooms or showcase sections anywhere on your website with images, embedded videos, CTAs, and per-room animation links.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={openNewRoom}
+                      className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-[#E8BE54] to-[#C8962D] text-[#081A0E] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer shrink-0 shadow-sm"
+                    >
+                      <Plus className="w-4 h-4" />
+                      <span>Add New Room</span>
+                    </button>
+                  </div>
+
+                  {roomsList.length === 0 ? (
+                    <div className="bg-[#0A2213] border border-dashed border-[#245636] rounded-2xl p-10 text-center">
+                      <Layers className="w-10 h-10 text-[#E5BC4A] mx-auto mb-3 opacity-80" />
+                      <h3 className="text-sm font-bold text-white">No Custom Rooms Added Yet</h3>
+                      <p className="text-xs text-[#8EB098] max-w-md mx-auto mt-1">
+                        Create showcase rooms such as Hakeem Consultation Hall, Pure Shilajit Lab, Herbal Oils Corner, or Seasonal Remedy Room.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={openNewRoom}
+                        className="mt-4 px-4 py-2 rounded-xl bg-[#113A24] hover:bg-[#195234] text-[#E5BC4A] border border-[#2C6B43] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>Create First Room</span>
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      {roomsList.map((room) => (
+                        <div
+                          key={room.id}
+                          className="bg-[#0A2213] border border-[#1A4228] rounded-2xl p-4 flex flex-col justify-between gap-4"
+                        >
+                          <div className="space-y-2.5">
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-2 flex-wrap">
+                                  {room.badge && (
+                                    <span className="px-2 py-0.5 rounded-md bg-[#E5BC4A]/15 text-[#E5BC4A] border border-[#E5BC4A]/35 text-[10px] font-bold">
+                                      {room.badge}
+                                    </span>
+                                  )}
+                                  <span
+                                    className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${
+                                      room.visible
+                                        ? 'bg-[#16B753]/20 text-[#4ADE80]'
+                                        : 'bg-[#3F1D1D] text-[#FCA5A5]'
+                                    }`}
+                                  >
+                                    {room.visible ? 'Live on Website' : 'Hidden'}
+                                  </span>
+                                  <span className="px-2 py-0.5 rounded-md bg-[#05140B] border border-[#1F4A2E] text-[10px] text-[#9BC0A7] capitalize">
+                                    {room.layoutTheme} Theme
+                                  </span>
+                                </div>
+                                <h3 className="text-sm font-bold text-white mt-1.5 truncate">
+                                  {room.title}
+                                </h3>
+                                <p className="text-xs text-[#9BBCA6] truncate">{room.subtitle}</p>
+                              </div>
+                            </div>
+
+                            {room.imageUrl && (
+                              <div className="w-full h-36 rounded-xl overflow-hidden bg-[#05140B] border border-[#193F27]">
+                                <img
+                                  src={room.imageUrl}
+                                  alt={room.title}
+                                  className="w-full h-full object-cover"
+                                />
+                              </div>
+                            )}
+
+                            {room.videoUrl && (
+                              <VideoPlayerFrame
+                                videoUrl={room.videoUrl}
+                                title={room.title}
+                                posterUrl={room.imageUrl}
+                                className="w-full aspect-video rounded-xl overflow-hidden bg-black border border-[#193F27]"
+                              />
+                            )}
+
+                            {room.description && (
+                              <p className="text-xs text-[#CBE0D1] line-clamp-2">{room.description}</p>
+                            )}
+
+                            {room.animationLink && (
+                              <div className="px-3 py-2 rounded-xl bg-[#05140B] border border-[#1F4A2E] flex items-center gap-2 text-[11px] text-[#E5BC4A]">
+                                <Wand2 className="w-3.5 h-3.5 shrink-0" />
+                                <span className="truncate">
+                                  Animation: {room.animationPreset || 'neon-glow-pulse'} ({room.animationLink})
+                                </span>
+                              </div>
+                            )}
+                          </div>
+
+                          <div className="pt-3 border-t border-[#163A23] flex items-center justify-between gap-2">
+                            <span className="text-[11px] text-[#8EB098]">
+                              ID: <code className="text-[#CBE0D1]">{room.id}</code>
+                            </span>
+                            <div className="flex items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => openEditRoom(room)}
+                                className="px-3 py-1.5 rounded-lg bg-[#113A24] hover:bg-[#195234] text-white text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+                              >
+                                <Edit3 className="w-3.5 h-3.5" />
+                                <span>Edit</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteRoom(room.id)}
+                                className="px-3 py-1.5 rounded-lg bg-[#3B1717] hover:bg-[#521F1F] text-[#FCA5A5] text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                                <span>Delete</span>
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {/* Room Create/Edit Form Drawer */}
+                  {editingRoom && (
+                    <div className="fixed inset-0 z-50 flex justify-end bg-black/65 backdrop-blur-[2px]">
+                      <div className="w-full max-w-xl bg-[#071A0E] border-l border-[#1C472C] h-full flex flex-col shadow-2xl">
+                        <div className="px-6 py-4 bg-[#0B2415] border-b border-[#1A4228] flex items-center justify-between gap-3">
+                          <div>
+                            <div className="text-[10px] font-bold uppercase tracking-[0.18em] text-[#E5BC4A]">
+                              {isNewRoom ? 'Create Showcase Room' : 'Edit Room'}
+                            </div>
+                            <h3 className="text-base font-bold text-white truncate">
+                              {editingRoom.title || 'New Website Room'}
+                            </h3>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setEditingRoom(null)}
+                            className="p-2 rounded-lg border border-[#245636] text-[#A2C1AC] hover:text-white cursor-pointer"
+                          >
+                            <X className="w-4 h-4" />
+                          </button>
+                        </div>
+
+                        <form onSubmit={handleSaveRoom} className="flex-1 overflow-y-auto p-6 space-y-4">
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                            <div>
+                              <label className="block text-xs font-semibold text-[#CBE0D1] mb-1">
+                                Room Title *
+                              </label>
+                              <input
+                                required
+                                value={editingRoom.title || ''}
+                                onChange={(e) => setEditingRoom({ ...editingRoom, title: e.target.value })}
+                                placeholder="e.g. Royal Hikmat Consultation Hall"
+                                className="w-full px-3 py-2 text-xs rounded-xl bg-[#05140B] border border-[#1F4A2E] text-white focus:outline-none focus:border-[#E5BC4A]"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-xs font-semibold text-[#CBE0D1] mb-1">
+                                Subtitle / Tagline
+                              </label>
+                              <input
+                                value={editingRoom.subtitle || ''}
+                                onChange={(e) => setEditingRoom({ ...editingRoom, subtitle: e.target.value })}
+                                placeholder="e.g. Authentic Sun-Dried Jari Bootiyan"
+                                className="w-full px-3 py-2 text-xs rounded-xl bg-[#05140B] border border-[#1F4A2E] text-white focus:outline-none focus:border-[#E5BC4A]"
+                              />
+                            </div>
+                          </div>
+
+                          <div>
+                            <label className="block text-xs font-semibold text-[#CBE0D1] mb-1">
+                              Room Description
+                            </label>
+                            <textarea
+                              rows={3}
+                              value={editingRoom.description || ''}
+                              onChange={(e) =>
+                                setEditingRoom({ ...editingRoom, description: e.target.value })
+                              }
+                              placeholder="Describe what visitors experience inside this room..."
+                              className="w-full px-3 py-2 text-xs rounded-xl bg-[#05140B] border border-[#1F4A2E] text-white focus:outline-none focus:border-[#E5BC4A]"
+                            />
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                            <div>
+                              <label className="block text-xs font-semibold text-[#CBE0D1] mb-1">
+                                Theme Style
+                              </label>
+                              <select
+                                value={editingRoom.layoutTheme || 'emerald'}
+                                onChange={(e) =>
+                                  setEditingRoom({
+                                    ...editingRoom,
+                                    layoutTheme: e.target.value as RoomLayoutTheme,
+                                  })
+                                }
+                                className="w-full px-3 py-2 text-xs rounded-xl bg-[#05140B] border border-[#1F4A2E] text-white focus:outline-none focus:border-[#E5BC4A]"
+                              >
+                                <option value="emerald">Deep Emerald</option>
+                                <option value="cream">Warm Cream</option>
+                                <option value="gold">Royal Gold</option>
+                                <option value="obsidian">Obsidian Dark</option>
+                              </select>
+                            </div>
+                            <div>
+                              <label className="block text-xs font-semibold text-[#CBE0D1] mb-1">
+                                Badge Tag
+                              </label>
+                              <input
+                                value={editingRoom.badge || ''}
+                                onChange={(e) => setEditingRoom({ ...editingRoom, badge: e.target.value })}
+                                placeholder="e.g. VIP Room"
+                                className="w-full px-3 py-2 text-xs rounded-xl bg-[#05140B] border border-[#1F4A2E] text-white focus:outline-none focus:border-[#E5BC4A]"
+                              />
+                            </div>
+                            <div className="flex items-end pb-2">
+                              <label className="inline-flex items-center gap-2 text-xs font-semibold text-white cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  checked={editingRoom.visible !== false}
+                                  onChange={(e) =>
+                                    setEditingRoom({ ...editingRoom, visible: e.target.checked })
+                                  }
+                                  className="rounded accent-[#E5BC4A]"
+                                />
+                                <span>Visible on Store</span>
+                              </label>
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                            <div>
+                              <label className="block text-xs font-semibold text-[#CBE0D1] mb-1">
+                                Room Image URL
+                              </label>
+                              <input
+                                value={editingRoom.imageUrl || ''}
+                                onChange={(e) => setEditingRoom({ ...editingRoom, imageUrl: e.target.value })}
+                                placeholder="https://... or /assets/..."
+                                className="w-full px-3 py-2 text-xs rounded-xl bg-[#05140B] border border-[#1F4A2E] text-white focus:outline-none focus:border-[#E5BC4A]"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-xs font-semibold text-[#CBE0D1] mb-1">
+                                Room Video URL (MP4 / YouTube / Vimeo)
+                              </label>
+                              <input
+                                value={editingRoom.videoUrl || ''}
+                                onChange={(e) => setEditingRoom({ ...editingRoom, videoUrl: e.target.value })}
+                                placeholder="https://youtube.com/... or .mp4"
+                                className="w-full px-3 py-2 text-xs rounded-xl bg-[#05140B] border border-[#1F4A2E] text-white focus:outline-none focus:border-[#E5BC4A]"
+                              />
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                            <div>
+                              <label className="block text-xs font-semibold text-[#CBE0D1] mb-1">
+                                Button Label
+                              </label>
+                              <input
+                                value={editingRoom.ctaLabel || ''}
+                                onChange={(e) => setEditingRoom({ ...editingRoom, ctaLabel: e.target.value })}
+                                placeholder="Explore Remedies"
+                                className="w-full px-3 py-2 text-xs rounded-xl bg-[#05140B] border border-[#1F4A2E] text-white focus:outline-none focus:border-[#E5BC4A]"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-xs font-semibold text-[#CBE0D1] mb-1">
+                                Button Opens Page
+                              </label>
+                              <select
+                                value={editingRoom.ctaPage || 'remedies'}
+                                onChange={(e) =>
+                                  setEditingRoom({
+                                    ...editingRoom,
+                                    ctaPage: e.target.value as StoreRoom['ctaPage'],
+                                  })
+                                }
+                                className="w-full px-3 py-2 text-xs rounded-xl bg-[#05140B] border border-[#1F4A2E] text-white focus:outline-none focus:border-[#E5BC4A]"
+                              >
+                                <option value="remedies">Herbal Remedies</option>
+                                <option value="herbs">Jari Bootiyan</option>
+                                <option value="baskets">Custom Baskets</option>
+                                <option value="deals">Combo Deals</option>
+                                <option value="consult">Hakeem Consult</option>
+                                <option value="blog">Hikmat Blog</option>
+                                <option value="about">About &amp; Support</option>
+                              </select>
+                            </div>
+                          </div>
+
+                          {/* Per-Room Animation Link Box */}
+                          <div className="p-4 rounded-xl bg-[#05140B] border border-[#245636] space-y-3">
+                            <div className="text-xs font-bold text-[#E5BC4A] flex items-center gap-1.5">
+                              <Wand2 className="w-3.5 h-3.5" />
+                              <span>Room Animation Link (Your Room Words &amp; Letters Stay Intact)</span>
+                            </div>
+                            <input
+                              value={editingRoom.animationLink || ''}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                const resolved = val.trim() ? resolveAnimationFromLink(val, 'room') : null;
+                                setEditingRoom({
+                                  ...editingRoom,
+                                  animationLink: val,
+                                  animationPreset: resolved?.preset || editingRoom.animationPreset,
+                                  glowColor: resolved?.glowColor || editingRoom.glowColor,
+                                });
+                              }}
+                              placeholder="Paste animation URL e.g. https://pin.it/..."
+                              className="w-full px-3 py-2 text-xs rounded-xl bg-[#092012] border border-[#1F4A2E] text-white focus:outline-none focus:border-[#E5BC4A]"
+                            />
+                            <div className="grid grid-cols-2 gap-3">
+                              <div>
+                                <label className="block text-[11px] text-[#9BBCA6] mb-1">
+                                  Motion Effect Style
+                                </label>
+                                <select
+                                  value={editingRoom.animationPreset || 'neon-glow-pulse'}
+                                  onChange={(e) =>
+                                    setEditingRoom({
+                                      ...editingRoom,
+                                      animationPreset: e.target.value as AnimationPresetId,
+                                    })
+                                  }
+                                  className="w-full px-2.5 py-1.5 text-xs rounded-lg bg-[#092012] border border-[#1F4A2E] text-white"
+                                >
+                                  {ANIMATION_PRESET_OPTIONS.map((opt) => (
+                                    <option key={opt.id} value={opt.id}>
+                                      {opt.label}
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+                              <div>
+                                <label className="block text-[11px] text-[#9BBCA6] mb-1">
+                                  Title Text Scope
+                                </label>
+                                <select
+                                  value={editingRoom.animationScope || 'letter'}
+                                  onChange={(e) =>
+                                    setEditingRoom({
+                                      ...editingRoom,
+                                      animationScope: e.target.value as AnimationScope,
+                                    })
+                                  }
+                                  className="w-full px-2.5 py-1.5 text-xs rounded-lg bg-[#092012] border border-[#1F4A2E] text-white"
+                                >
+                                  <option value="letter">Letter by Letter</option>
+                                  <option value="word">Word by Word</option>
+                                  <option value="line">Line by Line</option>
+                                  <option value="element">Entire Room Card</option>
+                                </select>
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="pt-4 border-t border-[#163A23] flex justify-end gap-2.5">
+                            <button
+                              type="button"
+                              onClick={() => setEditingRoom(null)}
+                              className="px-4 py-2 rounded-xl border border-[#245636] text-xs font-semibold text-[#A2C1AC] cursor-pointer"
+                            >
+                              Cancel
+                            </button>
+                            <button
+                              type="submit"
+                              disabled={saving}
+                              className="px-5 py-2 rounded-xl bg-gradient-to-r from-[#E8BE54] to-[#C8962D] text-[#081A0E] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                            >
+                              <Check className="w-3.5 h-3.5" />
+                              <span>{saving ? 'Saving...' : isNewRoom ? 'Create Room' : 'Save Room'}</span>
+                            </button>
+                          </div>
+                        </form>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* ============== 3C. VIDEOS MANAGER (ADD / EMBED / ASSIGN VIDEOS) ============== */}
+              {tab === 'videos' && (
+                <div className="space-y-6">
+                  <div className="bg-[#0A2213] border border-[#1A4228] rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div>
+                      <h2 className="text-base font-bold text-white flex items-center gap-2">
+                        <Video className="w-4 h-4 text-[#E5BC4A]" />
+                        <span>Storefront &amp; Room Videos Manager</span>
+                      </h2>
+                      <p className="text-xs text-[#8EB098] mt-1">
+                        Add MP4/WebM videos, YouTube links, or Vimeo links directly to the storefront Video Showcase or inside any custom Room.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={openNewVideo}
+                      className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-[#E8BE54] to-[#C8962D] text-[#081A0E] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer shrink-0 shadow-sm"
+                    >
+                      <Plus className="w-4 h-4" />
+                      <span>Add Video</span>
+                    </button>
+                  </div>
+
+                  {videosList.length === 0 ? (
+                    <div className="bg-[#0A2213] border border-dashed border-[#245636] rounded-2xl p-10 text-center">
+                      <Video className="w-10 h-10 text-[#E5BC4A] mx-auto mb-3 opacity-80" />
+                      <h3 className="text-sm font-bold text-white">No Videos Added Yet</h3>
+                      <p className="text-xs text-[#8EB098] max-w-md mx-auto mt-1">
+                        Paste any YouTube, Vimeo, or direct `.mp4` video link to showcase herbal preparation, customer stories, or clinic tours.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={openNewVideo}
+                        className="mt-4 px-4 py-2 rounded-xl bg-[#113A24] hover:bg-[#195234] text-[#E5BC4A] border border-[#2C6B43] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>Add First Video</span>
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      {videosList.map((vid) => {
+                        const roomName =
+                          vid.roomId && vid.roomId !== 'gallery'
+                            ? roomsList.find((r) => r.id === vid.roomId)?.title || 'Custom Room'
+                            : 'Main Video Showcase';
+                        return (
+                          <div
+                            key={vid.id}
+                            className="bg-[#0A2213] border border-[#1A4228] rounded-2xl p-4 flex flex-col justify-between gap-3"
+                          >
+                            <div className="space-y-2.5">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="px-2 py-0.5 rounded-md bg-[#E5BC4A]/15 text-[#E5BC4A] text-[10px] font-bold">
+                                  {roomName}
+                                </span>
+                                <span
+                                  className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${
+                                    vid.visible
+                                      ? 'bg-[#16B753]/20 text-[#4ADE80]'
+                                      : 'bg-[#3F1D1D] text-[#FCA5A5]'
+                                  }`}
+                                >
+                                  {vid.visible ? 'Visible' : 'Hidden'}
+                                </span>
+                              </div>
+                              <VideoPlayerFrame
+                                videoUrl={vid.videoUrl}
+                                title={vid.title}
+                                posterUrl={vid.posterUrl}
+                                className="w-full aspect-video rounded-xl overflow-hidden bg-black border border-[#193F27]"
+                              />
+                              <div>
+                                <h3 className="text-sm font-bold text-white truncate">{vid.title}</h3>
+                                {vid.caption && (
+                                  <p className="text-xs text-[#9BBCA6] line-clamp-2 mt-0.5">{vid.caption}</p>
+                                )}
+                              </div>
+                            </div>
+                            <div className="pt-3 border-t border-[#163A23] flex justify-end gap-2">
+                              <button
+                                type="button"
+                                onClick={() => openEditVideo(vid)}
+                                className="px-3 py-1.5 rounded-lg bg-[#113A24] hover:bg-[#195234] text-white text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+                              >
+                                <Edit3 className="w-3.5 h-3.5" />
+                                <span>Edit</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteVideo(vid.id)}
+                                className="px-3 py-1.5 rounded-lg bg-[#3B1717] hover:bg-[#521F1F] text-[#FCA5A5] text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                                <span>Delete</span>
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {editingVideo && (
+                    <div className="fixed inset-0 z-50 flex justify-end bg-black/65 backdrop-blur-[2px]">
+                      <div className="w-full max-w-lg bg-[#071A0E] border-l border-[#1C472C] h-full flex flex-col shadow-2xl">
+                        <div className="px-6 py-4 bg-[#0B2415] border-b border-[#1A4228] flex items-center justify-between gap-3">
+                          <h3 className="text-base font-bold text-white">
+                            {isNewVideo ? 'Add New Video' : 'Edit Video'}
+                          </h3>
+                          <button
+                            type="button"
+                            onClick={() => setEditingVideo(null)}
+                            className="p-2 rounded-lg border border-[#245636] text-[#A2C1AC] hover:text-white cursor-pointer"
+                          >
+                            <X className="w-4 h-4" />
+                          </button>
+                        </div>
+
+                        <form onSubmit={handleSaveVideo} className="flex-1 overflow-y-auto p-6 space-y-4">
+                          <div>
+                            <label className="block text-xs font-semibold text-[#CBE0D1] mb-1">
+                              Video Title *
+                            </label>
+                            <input
+                              required
+                              value={editingVideo.title || ''}
+                              onChange={(e) => setEditingVideo({ ...editingVideo, title: e.target.value })}
+                              placeholder="e.g. Pure Unani Extraction Process"
+                              className="w-full px-3 py-2 text-xs rounded-xl bg-[#05140B] border border-[#1F4A2E] text-white focus:outline-none focus:border-[#E5BC4A]"
+                            />
+                          </div>
+
+                          <div>
+                            <label className="block text-xs font-semibold text-[#CBE0D1] mb-1">
+                              Video Link (YouTube, Vimeo, or direct .mp4) *
+                            </label>
+                            <input
+                              required
+                              value={editingVideo.videoUrl || ''}
+                              onChange={(e) => setEditingVideo({ ...editingVideo, videoUrl: e.target.value })}
+                              placeholder="https://youtube.com/watch?v=... or https://.../video.mp4"
+                              className="w-full px-3 py-2 text-xs rounded-xl bg-[#05140B] border border-[#1F4A2E] text-white focus:outline-none focus:border-[#E5BC4A]"
+                            />
+                          </div>
+
+                          {editingVideo.videoUrl && (
+                            <VideoPlayerFrame
+                              videoUrl={editingVideo.videoUrl}
+                              title={editingVideo.title || 'Preview'}
+                              posterUrl={editingVideo.posterUrl}
+                              className="w-full aspect-video rounded-xl overflow-hidden bg-black border border-[#1F4A2E]"
+                            />
+                          )}
+
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div>
+                              <label className="block text-xs font-semibold text-[#CBE0D1] mb-1">
+                                Show Inside
+                              </label>
+                              <select
+                                value={editingVideo.roomId || 'gallery'}
+                                onChange={(e) => setEditingVideo({ ...editingVideo, roomId: e.target.value })}
+                                className="w-full px-3 py-2 text-xs rounded-xl bg-[#05140B] border border-[#1F4A2E] text-white focus:outline-none focus:border-[#E5BC4A]"
+                              >
+                                <option value="gallery">Main Website Video Section</option>
+                                {roomsList.map((r) => (
+                                  <option key={r.id} value={r.id}>
+                                    Room: {r.title}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                            <div>
+                              <label className="block text-xs font-semibold text-[#CBE0D1] mb-1">
+                                Poster Image URL (Optional)
+                              </label>
+                              <input
+                                value={editingVideo.posterUrl || ''}
+                                onChange={(e) => setEditingVideo({ ...editingVideo, posterUrl: e.target.value })}
+                                placeholder="https://..."
+                                className="w-full px-3 py-2 text-xs rounded-xl bg-[#05140B] border border-[#1F4A2E] text-white focus:outline-none focus:border-[#E5BC4A]"
+                              />
+                            </div>
+                          </div>
+
+                          <div>
+                            <label className="block text-xs font-semibold text-[#CBE0D1] mb-1">
+                              Caption / Description
+                            </label>
+                            <textarea
+                              rows={2}
+                              value={editingVideo.caption || ''}
+                              onChange={(e) => setEditingVideo({ ...editingVideo, caption: e.target.value })}
+                              className="w-full px-3 py-2 text-xs rounded-xl bg-[#05140B] border border-[#1F4A2E] text-white focus:outline-none focus:border-[#E5BC4A]"
+                            />
+                          </div>
+
+                          <div>
+                            <label className="block text-xs font-semibold text-[#CBE0D1] mb-1">
+                              Card Animation Link (Optional)
+                            </label>
+                            <input
+                              value={editingVideo.animationLink || ''}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                const resolved = val.trim()
+                                  ? resolveAnimationFromLink(val, 'videos-section')
+                                  : null;
+                                setEditingVideo({
+                                  ...editingVideo,
+                                  animationLink: val,
+                                  animationPreset: resolved?.preset || editingVideo.animationPreset,
+                                  glowColor: resolved?.glowColor || editingVideo.glowColor,
+                                });
+                              }}
+                              placeholder="Paste animation URL e.g. https://pin.it/..."
+                              className="w-full px-3 py-2 text-xs rounded-xl bg-[#05140B] border border-[#1F4A2E] text-white focus:outline-none focus:border-[#E5BC4A]"
+                            />
+                          </div>
+
+                          <div className="flex items-center gap-5 pt-1">
+                            <label className="inline-flex items-center gap-2 text-xs text-white cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={Boolean(editingVideo.autoplayMuted)}
+                                onChange={(e) =>
+                                  setEditingVideo({ ...editingVideo, autoplayMuted: e.target.checked })
+                                }
+                                className="accent-[#E5BC4A]"
+                              />
+                              <span>Autoplay Muted (MP4)</span>
+                            </label>
+                            <label className="inline-flex items-center gap-2 text-xs text-white cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={editingVideo.visible !== false}
+                                onChange={(e) =>
+                                  setEditingVideo({ ...editingVideo, visible: e.target.checked })
+                                }
+                                className="accent-[#E5BC4A]"
+                              />
+                              <span>Visible on Storefront</span>
+                            </label>
+                          </div>
+
+                          <div className="pt-4 border-t border-[#163A23] flex justify-end gap-2.5">
+                            <button
+                              type="button"
+                              onClick={() => setEditingVideo(null)}
+                              className="px-4 py-2 rounded-xl border border-[#245636] text-xs font-semibold text-[#A2C1AC] cursor-pointer"
+                            >
+                              Cancel
+                            </button>
+                            <button
+                              type="submit"
+                              disabled={saving}
+                              className="px-5 py-2 rounded-xl bg-gradient-to-r from-[#E8BE54] to-[#C8962D] text-[#081A0E] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                            >
+                              <Check className="w-3.5 h-3.5" />
+                              <span>{saving ? 'Saving...' : isNewVideo ? 'Publish Video' : 'Save Video'}</span>
+                            </button>
+                          </div>
+                        </form>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* ============== 3D. UNIVERSAL ANIMATION-BY-LINK STUDIO ============== */}
+              {tab === 'animations' && (
+                <div className="space-y-6">
+                  {/* Explanation Banner */}
+                  <div className="bg-gradient-to-r from-[#0B2918] via-[#0A2213] to-[#122E1C] border border-[#E5BC4A]/40 rounded-2xl p-5">
+                    <div className="flex items-start gap-3">
+                      <div className="w-10 h-10 rounded-xl bg-[#E5BC4A]/15 border border-[#E5BC4A]/45 flex items-center justify-center text-[#E5BC4A] shrink-0">
+                        <Wand2 className="w-5 h-5" />
+                      </div>
+                      <div>
+                        <h2 className="text-base font-bold text-white">
+                          Universal Animation-by-Link Studio
+                        </h2>
+                        <p className="text-xs text-[#CBE0D1] mt-1 leading-relaxed">
+                          Select any <strong className="text-[#E5BC4A]">Logo, Brand Name, Line, Letter, Page, Room, or Section</strong> and paste any animation link. Only the pure motion &amp; glow animation is applied — <strong className="text-white">external words or logos from the link never appear</strong>; your website&apos;s own <strong className="text-[#E5BC4A]">Karar Matab</strong> words, letters, and logo stay animated.
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+                    {/* Form Card */}
+                    <form
+                      onSubmit={handleSaveAnimationBinding}
+                      className="lg:col-span-7 bg-[#0A2213] border border-[#1A4228] rounded-2xl p-5 space-y-4"
+                    >
+                      <div className="flex items-center justify-between">
+                        <h3 className="text-sm font-bold text-white">Attach Animation Link</h3>
+                        {animForm.id && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setAnimForm({
+                                target: 'logo',
+                                customLineMatch: '',
+                                sourceUrl: '',
+                                preset: 'neon-glow-pulse',
+                                scope: 'letter',
+                                speed: 'normal',
+                                glowColor: '#ffffff',
+                                enabled: true,
+                              })
+                            }
+                            className="text-xs text-[#E5BC4A] hover:underline cursor-pointer"
+                          >
+                            Reset Form
+                          </button>
+                        )}
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-semibold text-[#CBE0D1] mb-1">
+                          1. Choose Website Element (Logo, Line, Letter, Page, or Room)
+                        </label>
+                        <select
+                          value={animForm.target}
+                          onChange={(e) => {
+                            const nextTarget = e.target.value;
+                            const targetMeta = ANIMATION_TARGET_OPTIONS.find((t) => t.id === nextTarget);
+                            setAnimForm((prev) => ({
+                              ...prev,
+                              target: nextTarget,
+                              scope: targetMeta?.defaultScope || prev.scope,
+                            }));
+                            setPreviewReplayKey((k) => k + 1);
+                          }}
+                          className="w-full px-3 py-2.5 text-xs rounded-xl bg-[#05140B] border border-[#1F4A2E] text-white focus:outline-none focus:border-[#E5BC4A]"
+                        >
+                          {ANIMATION_TARGET_OPTIONS.map((t) => (
+                            <option key={t.id} value={t.id}>
+                              [{t.group}] {t.label}
+                            </option>
+                          ))}
+                          {roomsList.map((r) => (
+                            <option key={`room:${r.id}`} value={`room:${r.id}`}>
+                              [Custom Room] Room: {r.title}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      {animForm.target === 'custom-line' && (
+                        <div>
+                          <label className="block text-xs font-semibold text-[#E5BC4A] mb-1">
+                            Website Line / Exact Words to Match *
+                          </label>
+                          <input
+                            required
+                            value={animForm.customLineMatch}
+                            onChange={(e) =>
+                              setAnimForm({ ...animForm, customLineMatch: e.target.value })
+                            }
+                            placeholder="e.g. Pure Hikmat or Today's Deals or Shop by Health Category"
+                            className="w-full px-3 py-2 text-xs rounded-xl bg-[#05140B] border border-[#E5BC4A]/60 text-white focus:outline-none focus:border-[#E5BC4A]"
+                          />
+                        </div>
+                      )}
+
+                      <div>
+                        <label className="block text-xs font-semibold text-[#CBE0D1] mb-1">
+                          2. Paste Animation Link *
+                        </label>
+                        <div className="flex flex-col sm:flex-row gap-2">
+                          <div className="relative flex-1">
+                            <Link2 className="w-4 h-4 text-[#8EB098] absolute left-3 top-1/2 -translate-y-1/2" />
+                            <input
+                              required
+                              value={animForm.sourceUrl}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setAnimForm((prev) => ({ ...prev, sourceUrl: val }));
+                                if (val.trim().startsWith('http')) {
+                                  const resolved = resolveAnimationFromLink(val, animForm.target);
+                                  setAnimForm((prev) => ({
+                                    ...prev,
+                                    sourceUrl: val,
+                                    preset: resolved.preset,
+                                    scope: resolved.scope,
+                                    glowColor: resolved.glowColor,
+                                  }));
+                                }
+                              }}
+                              placeholder="https://pin.it/... or any animation link"
+                              className="w-full pl-9 pr-3 py-2.5 text-xs rounded-xl bg-[#05140B] border border-[#1F4A2E] text-white focus:outline-none focus:border-[#E5BC4A]"
+                            />
+                          </div>
+                          <button
+                            type="button"
+                            disabled={analyzingLink}
+                            onClick={() => handleAnalyzeAnimationLink()}
+                            className="px-4 py-2.5 rounded-xl bg-[#113A24] hover:bg-[#195234] border border-[#2C6B43] text-[#E5BC4A] text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
+                          >
+                            <Sparkles className="w-3.5 h-3.5" />
+                            <span>{analyzingLink ? 'Detecting...' : 'Detect Motion'}</span>
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        <div>
+                          <label className="block text-xs font-semibold text-[#CBE0D1] mb-1">
+                            Motion Preset
+                          </label>
+                          <select
+                            value={animForm.preset}
+                            onChange={(e) => {
+                              setAnimForm({
+                                ...animForm,
+                                preset: e.target.value as AnimationPresetId,
+                              });
+                              setPreviewReplayKey((k) => k + 1);
+                            }}
+                            className="w-full px-3 py-2 text-xs rounded-xl bg-[#05140B] border border-[#1F4A2E] text-white focus:outline-none focus:border-[#E5BC4A]"
+                          >
+                            {ANIMATION_PRESET_OPTIONS.map((p) => (
+                              <option key={p.id} value={p.id}>
+                                {p.label}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+
+                        <div>
+                          <label className="block text-xs font-semibold text-[#CBE0D1] mb-1">
+                            Animate By
+                          </label>
+                          <select
+                            value={animForm.scope}
+                            onChange={(e) => {
+                              setAnimForm({
+                                ...animForm,
+                                scope: e.target.value as AnimationScope,
+                              });
+                              setPreviewReplayKey((k) => k + 1);
+                            }}
+                            className="w-full px-3 py-2 text-xs rounded-xl bg-[#05140B] border border-[#1F4A2E] text-white focus:outline-none focus:border-[#E5BC4A]"
+                          >
+                            <option value="letter">Letter by Letter</option>
+                            <option value="word">Word by Word</option>
+                            <option value="line">Line by Line</option>
+                            <option value="element">Full Element / Logo / Page</option>
+                          </select>
+                        </div>
+
+                        <div>
+                          <label className="block text-xs font-semibold text-[#CBE0D1] mb-1">
+                            Speed
+                          </label>
+                          <select
+                            value={animForm.speed}
+                            onChange={(e) => {
+                              setAnimForm({
+                                ...animForm,
+                                speed: e.target.value as AnimationSpeed,
+                              });
+                              setPreviewReplayKey((k) => k + 1);
+                            }}
+                            className="w-full px-3 py-2 text-xs rounded-xl bg-[#05140B] border border-[#1F4A2E] text-white focus:outline-none focus:border-[#E5BC4A]"
+                          >
+                            <option value="slow">Slow &amp; Smooth</option>
+                            <option value="normal">Balanced</option>
+                            <option value="fast">Fast &amp; Snappy</option>
+                          </select>
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-semibold text-[#CBE0D1] mb-1.5 flex items-center gap-1.5">
+                          <Palette className="w-3.5 h-3.5 text-[#E5BC4A]" />
+                          <span>Light / Glow Color</span>
+                        </label>
+                        <div className="flex flex-wrap items-center gap-2">
+                          {[
+                            { color: '#ffffff', label: 'Pure White' },
+                            { color: '#E5BC4A', label: 'Herbal Gold' },
+                            { color: '#16B753', label: 'Emerald' },
+                            { color: '#8CB4FF', label: 'Moonlight Blue' },
+                          ].map((swatch) => (
+                            <button
+                              key={swatch.color}
+                              type="button"
+                              onClick={() =>
+                                setAnimForm((prev) => ({ ...prev, glowColor: swatch.color }))
+                              }
+                              className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border inline-flex items-center gap-1.5 cursor-pointer ${
+                                animForm.glowColor.toLowerCase() === swatch.color.toLowerCase()
+                                  ? 'border-[#E5BC4A] bg-[#113A24] text-white'
+                                  : 'border-[#1F4A2E] bg-[#05140B] text-[#9BBCA6]'
+                              }`}
+                            >
+                              <span
+                                className="w-3 h-3 rounded-full border border-white/40"
+                                style={{ backgroundColor: swatch.color }}
+                              />
+                              <span>{swatch.label}</span>
+                            </button>
+                          ))}
+                          <input
+                            type="color"
+                            value={animForm.glowColor}
+                            onChange={(e) => setAnimForm({ ...animForm, glowColor: e.target.value })}
+                            aria-label="Custom glow color"
+                            className="w-8 h-8 rounded-lg bg-transparent border border-[#1F4A2E] cursor-pointer"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="pt-2 flex items-center justify-between gap-3">
+                        <label className="inline-flex items-center gap-2 text-xs text-white cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={animForm.enabled}
+                            onChange={(e) => setAnimForm({ ...animForm, enabled: e.target.checked })}
+                            className="accent-[#E5BC4A]"
+                          />
+                          <span>Animation Active on Website</span>
+                        </label>
+
+                        <button
+                          type="submit"
+                          disabled={saving}
+                          className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-[#E8BE54] to-[#C8962D] text-[#081A0E] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <Check className="w-3.5 h-3.5" />
+                          <span>{saving ? 'Applying...' : 'Save & Apply to Website'}</span>
+                        </button>
+                      </div>
+                    </form>
+
+                    {/* Live Preview Sandbox (Strictly Website Logo/Letters Only) */}
+                    <div className="lg:col-span-5 bg-[#0A2213] border border-[#1A4228] rounded-2xl p-5 space-y-4">
+                      <div className="flex items-center justify-between">
+                        <div>
+                          <h3 className="text-sm font-bold text-white">Live Website Preview</h3>
+                          <p className="text-[11px] text-[#8EB098]">
+                            Shows ONLY your Karar Matab words, letters &amp; logo
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setPreviewReplayKey((k) => k + 1)}
+                          className="px-2.5 py-1.5 rounded-lg bg-[#05140B] border border-[#1F4A2E] text-xs text-[#E5BC4A] inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <Play className="w-3 h-3" />
+                          <span>Replay</span>
+                        </button>
+                      </div>
+
+                      <div
+                        key={previewReplayKey}
+                        className="rounded-2xl bg-[#041209] border border-[#1B4229] p-6 flex flex-col items-center justify-center text-center gap-4 min-h-[210px]"
+                      >
+                        <AnimatedBindingBox
+                          binding={{
+                            id: 'preview',
+                            target: animForm.target,
+                            sourceUrl: animForm.sourceUrl || 'preview',
+                            preset: animForm.preset,
+                            scope: animForm.scope,
+                            speed: animForm.speed,
+                            glowColor: animForm.glowColor,
+                            enabled: true,
+                          }}
+                          className="p-2 rounded-full"
+                        >
+                          <KararLogoMark className="w-12 h-12" />
+                        </AnimatedBindingBox>
+
+                        <AnimatedWordText
+                          as="div"
+                          text={
+                            animForm.target === 'custom-line' && animForm.customLineMatch.trim()
+                              ? animForm.customLineMatch
+                              : storefront?.settings.brandName || 'Karar Matab'
+                          }
+                          binding={{
+                            id: 'preview-text',
+                            target: animForm.target,
+                            sourceUrl: animForm.sourceUrl || 'preview',
+                            preset: animForm.preset,
+                            scope: animForm.scope,
+                            speed: animForm.speed,
+                            glowColor: animForm.glowColor,
+                            enabled: true,
+                          }}
+                          className="text-2xl font-extrabold text-white tracking-tight"
+                        />
+
+                        <span className="text-[11px] text-[#9BBCA6]">
+                          Preset: <strong className="text-[#E5BC4A]">{animForm.preset}</strong> · Scope:{' '}
+                          <strong className="text-white">{animForm.scope}</strong>
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Active Animations Registry */}
+                  <div className="bg-[#0A2213] border border-[#1A4228] rounded-2xl overflow-hidden">
+                    <div className="px-5 py-4 border-b border-[#163A23] flex items-center justify-between">
+                      <div>
+                        <h3 className="text-sm font-bold text-white">
+                          Active Website Animation Bindings ({animationsList.length})
+                        </h3>
+                        <p className="text-[11px] text-[#8EB098]">
+                          Every element keeps 100% of your website&apos;s own text, letters, and branding
+                        </p>
+                      </div>
+                    </div>
+
+                    {animationsList.length === 0 ? (
+                      <div className="p-8 text-center text-xs text-[#8EB098]">
+                        No custom link animations bound yet. Use the form above to paste any animation link onto Logo, Words, Lines, Letters, Pages, or Rooms!
+                      </div>
+                    ) : (
+                      <div className="divide-y divide-[#143721]">
+                        {animationsList.map((b) => {
+                          const targetLabel =
+                            ANIMATION_TARGET_OPTIONS.find((t) => t.id === b.target)?.label ||
+                            (b.target.startsWith('room:')
+                              ? `Room: ${roomsList.find((r) => `room:${r.id}` === b.target)?.title || b.target}`
+                              : b.target);
+                          return (
+                            <div
+                              key={b.id}
+                              className="px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                            >
+                              <div className="min-w-0 space-y-1">
+                                <div className="flex items-center gap-2 flex-wrap">
+                                  <span className="text-xs font-bold text-white">{targetLabel}</span>
+                                  {b.customLineMatch && (
+                                    <span className="px-2 py-0.5 rounded bg-[#E5BC4A]/15 text-[#E5BC4A] text-[10px] font-bold">
+                                      &ldquo;{b.customLineMatch}&rdquo;
+                                    </span>
+                                  )}
+                                  <span className="px-2 py-0.5 rounded bg-[#05140B] border border-[#1F4A2E] text-[10px] text-[#CBE0D1]">
+                                    {b.preset} · {b.scope}
+                                  </span>
+                                  <span
+                                    className="w-3 h-3 rounded-full border border-white/50 inline-block"
+                                    style={{ backgroundColor: b.glowColor }}
+                                    title={`Glow ${b.glowColor}`}
+                                  />
+                                </div>
+                                <div className="text-[11px] text-[#8EB098] truncate">
+                                  Link: {b.sourceUrl}
+                                </div>
+                              </div>
+
+                              <div className="flex items-center gap-2 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() => handleToggleAnimationEnabled(b)}
+                                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer ${
+                                    b.enabled
+                                      ? 'bg-[#16B753]/20 text-[#4ADE80] border border-[#16B753]/40'
+                                      : 'bg-[#2B1717] text-[#FCA5A5] border border-[#5B2929]'
+                                  }`}
+                                >
+                                  {b.enabled ? 'Active' : 'Paused'}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setAnimForm({
+                                      id: b.id,
+                                      target: b.target,
+                                      customLineMatch: b.customLineMatch || '',
+                                      sourceUrl: b.sourceUrl,
+                                      preset: b.preset,
+                                      scope: b.scope,
+                                      speed: b.speed,
+                                      glowColor: b.glowColor,
+                                      enabled: b.enabled,
+                                    })
+                                  }
+                                  className="px-2.5 py-1 rounded-lg bg-[#113A24] text-white text-[11px] font-semibold cursor-pointer"
+                                >
+                                  Edit
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteAnimationBinding(b.id)}
+                                  className="px-2.5 py-1 rounded-lg bg-[#3B1717] text-[#FCA5A5] text-[11px] font-semibold cursor-pointer"
+                                >
+                                  Delete
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
                 </div>
               )}

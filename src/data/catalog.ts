@@ -80,6 +80,199 @@ export interface NewsletterSubscriber {
   subscribedAt: string;
 }
 
+export type AnimationPresetId =
+  | 'kinetic-letter-pop'
+  | 'neon-glow-pulse'
+  | 'gold-border-beam'
+  | 'float-levitate'
+  | 'wave-ripple'
+  | '3d-letter-flip'
+  | 'blur-to-crisp'
+  | 'typewriter-glide'
+  | 'sparkle-halo'
+  | 'magnetic-bounce'
+  | 'liquid-shimmer';
+
+export type AnimationScope = 'letter' | 'word' | 'line' | 'element';
+
+export type AnimationSpeed = 'slow' | 'normal' | 'fast';
+
+export type AnimationTargetId =
+  | 'logo'
+  | 'brand-name'
+  | 'search-bar'
+  | 'navbar'
+  | 'hero-heading'
+  | 'hero-section'
+  | 'category-heading'
+  | 'category-cards'
+  | 'deals-heading'
+  | 'deals-cards'
+  | 'baskets-heading'
+  | 'baskets-cards'
+  | 'bestsellers-heading'
+  | 'bestsellers-cards'
+  | 'upcoming-heading'
+  | 'upcoming-cards'
+  | 'rooms-section'
+  | 'videos-section'
+  | 'footer'
+  | 'page-wrapper'
+  | 'custom-line';
+
+export interface AnimationBinding {
+  id: string;
+  target: string; // AnimationTargetId or `room:${roomId}`
+  label?: string;
+  customLineMatch?: string;
+  sourceUrl: string;
+  preset: AnimationPresetId;
+  scope: AnimationScope;
+  speed: AnimationSpeed;
+  glowColor: string;
+  enabled: boolean;
+  updatedAt?: string;
+}
+
+export type RoomLayoutTheme = 'emerald' | 'cream' | 'gold' | 'obsidian';
+
+export interface StoreRoom {
+  id: string;
+  title: string;
+  subtitle: string;
+  description: string;
+  badge?: string;
+  imageUrl?: string;
+  videoUrl?: string;
+  ctaLabel?: string;
+  ctaPage?: 'home' | 'remedies' | 'herbs' | 'baskets' | 'deals' | 'consult' | 'blog' | 'about';
+  layoutTheme: RoomLayoutTheme;
+  animationLink?: string;
+  animationPreset?: AnimationPresetId;
+  animationScope?: AnimationScope;
+  glowColor?: string;
+  visible: boolean;
+  order: number;
+}
+
+export interface StoreVideo {
+  id: string;
+  title: string;
+  caption?: string;
+  videoUrl: string;
+  posterUrl?: string;
+  roomId?: string;
+  autoplayMuted?: boolean;
+  animationLink?: string;
+  animationPreset?: AnimationPresetId;
+  glowColor?: string;
+  visible: boolean;
+  order: number;
+}
+
+export const ANIMATION_PRESET_OPTIONS: {
+  id: AnimationPresetId;
+  label: string;
+  description: string;
+  recommendedScope: AnimationScope;
+}[] = [
+  {
+    id: 'neon-glow-pulse',
+    label: 'Luminous Glow Pulse',
+    description: 'Smooth radiant light aura & breathing glow around letters, logo, or section',
+    recommendedScope: 'element',
+  },
+  {
+    id: 'kinetic-letter-pop',
+    label: 'Kinetic Letter Pop',
+    description: 'Each letter or word springs into place with crisp staggered bounce',
+    recommendedScope: 'letter',
+  },
+  {
+    id: 'wave-ripple',
+    label: 'Continuous Wave Ripple',
+    description: 'Flowing ocean-like wave motion rippling continuously through every letter or word',
+    recommendedScope: 'letter',
+  },
+  {
+    id: '3d-letter-flip',
+    label: '3D Perspective Flip',
+    description: '3D rotating flip reveal for letters, headings, logos, or cards',
+    recommendedScope: 'letter',
+  },
+  {
+    id: 'float-levitate',
+    label: 'Serene Levitate Float',
+    description: 'Weightless floating motion with subtle tilt and soft shadow aura',
+    recommendedScope: 'element',
+  },
+  {
+    id: 'gold-border-beam',
+    label: 'Luminous Border Beam',
+    description: 'Continuous glowing border/sheen beam sweeping smoothly across element',
+    recommendedScope: 'element',
+  },
+  {
+    id: 'blur-to-crisp',
+    label: 'Cinematic Blur-to-Crisp',
+    description: 'Soft dreamy focus transition sharpening cleanly onto website text or page',
+    recommendedScope: 'word',
+  },
+  {
+    id: 'typewriter-glide',
+    label: 'Typewriter Step Glide',
+    description: 'Sequential rhythmic reveal letter by letter or line by line',
+    recommendedScope: 'letter',
+  },
+  {
+    id: 'sparkle-halo',
+    label: 'Celestial Sparkle Halo',
+    description: 'Twinkling light shimmer & gentle scale pulse on logo, text, or room cards',
+    recommendedScope: 'letter',
+  },
+  {
+    id: 'magnetic-bounce',
+    label: 'Elastic Spring Bounce',
+    description: 'Playful elastic bounce arrival with lively hover response',
+    recommendedScope: 'word',
+  },
+  {
+    id: 'liquid-shimmer',
+    label: 'Liquid Light Shimmer',
+    description: 'Silky luminous sheen wave gliding across letters, buttons, and frames',
+    recommendedScope: 'line',
+  },
+];
+
+export const ANIMATION_TARGET_OPTIONS: {
+  id: AnimationTargetId;
+  label: string;
+  group: 'Brand & Header' | 'Homepage & Sections' | 'Global & Custom';
+  defaultScope: AnimationScope;
+}[] = [
+  { id: 'logo', label: 'Website Logo (Karar Matab Mark)', group: 'Brand & Header', defaultScope: 'element' },
+  { id: 'brand-name', label: 'Website Brand Name (Letters / Words)', group: 'Brand & Header', defaultScope: 'letter' },
+  { id: 'search-bar', label: 'AI Search Bar', group: 'Brand & Header', defaultScope: 'element' },
+  { id: 'navbar', label: 'Top Navigation Bar', group: 'Brand & Header', defaultScope: 'element' },
+  { id: 'hero-heading', label: 'Hero Main Headline & Lines', group: 'Homepage & Sections', defaultScope: 'letter' },
+  { id: 'hero-section', label: 'Hero Banner Container', group: 'Homepage & Sections', defaultScope: 'element' },
+  { id: 'category-heading', label: 'Category Section Heading', group: 'Homepage & Sections', defaultScope: 'letter' },
+  { id: 'category-cards', label: 'Category Cards Grid', group: 'Homepage & Sections', defaultScope: 'element' },
+  { id: 'deals-heading', label: "Today's Deals Heading", group: 'Homepage & Sections', defaultScope: 'letter' },
+  { id: 'deals-cards', label: 'Deals Cards (Bundle & SuperDeals)', group: 'Homepage & Sections', defaultScope: 'element' },
+  { id: 'baskets-heading', label: 'Custom Baskets Heading', group: 'Homepage & Sections', defaultScope: 'letter' },
+  { id: 'baskets-cards', label: 'Custom Baskets Cards', group: 'Homepage & Sections', defaultScope: 'element' },
+  { id: 'bestsellers-heading', label: 'Bestsellers Heading', group: 'Homepage & Sections', defaultScope: 'letter' },
+  { id: 'bestsellers-cards', label: 'Bestsellers Product Grid', group: 'Homepage & Sections', defaultScope: 'element' },
+  { id: 'upcoming-heading', label: 'Upcoming Formulations Heading', group: 'Homepage & Sections', defaultScope: 'letter' },
+  { id: 'upcoming-cards', label: 'Upcoming Formulations Cards', group: 'Homepage & Sections', defaultScope: 'element' },
+  { id: 'rooms-section', label: 'Rooms Showcase Section', group: 'Homepage & Sections', defaultScope: 'element' },
+  { id: 'videos-section', label: 'Video Showcase Section', group: 'Homepage & Sections', defaultScope: 'element' },
+  { id: 'footer', label: 'Website Footer', group: 'Global & Custom', defaultScope: 'element' },
+  { id: 'page-wrapper', label: 'Entire Page Transition / Wrapper', group: 'Global & Custom', defaultScope: 'element' },
+  { id: 'custom-line', label: 'Specific Website Line / Words Match', group: 'Global & Custom', defaultScope: 'letter' },
+];
+
 export interface StorefrontData {
   products: Product[];
   categories: { id: Exclude<CategoryId, 'all'>; name: string }[];
@@ -89,6 +282,9 @@ export interface StorefrontData {
   heroSlides: HeroSlide[];
   settings: StoreSettings;
   reviews: Record<string, ProductReview[]>;
+  rooms?: StoreRoom[];
+  videos?: StoreVideo[];
+  animationBindings?: AnimationBinding[];
 }
 
 export const DEFAULT_HERO_SLIDES: HeroSlide[] = [

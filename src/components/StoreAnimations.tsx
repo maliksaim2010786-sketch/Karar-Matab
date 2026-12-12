@@ -1,11 +1,129 @@
 import React, { useEffect } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Leaf, Sparkles } from 'lucide-react';
-import type { VisualStyle } from '../data/catalog';
+import type {
+  AnimationBinding,
+  AnimationPresetId,
+  AnimationScope,
+  AnimationSpeed,
+  VisualStyle,
+} from '../data/catalog';
 import { KararLogoMark, ProductVisual } from './ApothecaryArt';
 
 /* ============================================================================
-   0. WORD-BY-WORD KINETIC TEXT REVEAL (FOR WEBSITE NAME & ALL HEADINGS)
+   0A. UNIVERSAL ANIMATION-BY-LINK RESOLVER & HELPERS
+   (Extracts ONLY pure motion/light parameters — NEVER displays external words)
+   ============================================================================ */
+const PRESET_LIST: AnimationPresetId[] = [
+  'kinetic-letter-pop',
+  'neon-glow-pulse',
+  'gold-border-beam',
+  'float-levitate',
+  'wave-ripple',
+  '3d-letter-flip',
+  'blur-to-crisp',
+  'typewriter-glide',
+  'sparkle-halo',
+  'magnetic-bounce',
+  'liquid-shimmer',
+];
+
+export function resolveAnimationFromLink(
+  sourceUrl: string,
+  target = ''
+): {
+  preset: AnimationPresetId;
+  scope: AnimationScope;
+  speed: AnimationSpeed;
+  glowColor: string;
+} {
+  const clean = sourceUrl.trim();
+  const lower = clean.toLowerCase();
+  let preset: AnimationPresetId = 'neon-glow-pulse';
+
+  if (/wave|ripple|ocean|flow/.test(lower)) preset = 'wave-ripple';
+  else if (/3d|flip|turn|rotate|spin|cube/.test(lower)) preset = '3d-letter-flip';
+  else if (/float|levitat|hover|fly/.test(lower)) preset = 'float-levitate';
+  else if (/type|writer|text|letter/.test(lower)) preset = 'typewriter-glide';
+  else if (/blur|fade|focus|cinematic/.test(lower)) preset = 'blur-to-crisp';
+  else if (/beam|border|neon|stroke|line/.test(lower)) preset = 'gold-border-beam';
+  else if (/spark|star|shimmer|shine/.test(lower)) preset = 'sparkle-halo';
+  else if (/bounce|spring|pop|elastic/.test(lower)) preset = 'magnetic-bounce';
+  else if (/liquid|glass|gloss/.test(lower)) preset = 'liquid-shimmer';
+  else if (/glow|light|halo|lamp/.test(lower)) preset = 'neon-glow-pulse';
+  else if (clean) {
+    let hash = 0;
+    for (let i = 0; i < clean.length; i++) {
+      hash = (hash * 31 + clean.charCodeAt(i)) >>> 0;
+    }
+    preset = PRESET_LIST[hash % PRESET_LIST.length];
+  }
+
+  let glowColor = '#ffffff';
+  if (/gold|lux/.test(lower) || clean.includes('5HoEt2eUv')) glowColor = '#E5BC4A';
+  else if (/green|emerald|leaf|mint/.test(lower)) glowColor = '#16B753';
+  else if (/blue|moon|sky|cyan/.test(lower)) glowColor = '#8CB4FF';
+  else if (/5rgl5wku3/i.test(lower)) glowColor = '#ffffff';
+
+  const isTextTarget =
+    target.includes('heading') || target === 'brand-name' || target === 'custom-line';
+
+  const scope: AnimationScope = isTextTarget
+    ? preset === 'blur-to-crisp' || preset === 'magnetic-bounce'
+      ? 'word'
+      : 'letter'
+    : 'element';
+
+  return { preset, scope, speed: 'normal', glowColor };
+}
+
+export function findAnimationBinding(
+  bindings: AnimationBinding[] | undefined,
+  target?: string,
+  textContent?: string
+): AnimationBinding | undefined {
+  if (!Array.isArray(bindings) || bindings.length === 0) return undefined;
+  if (target) {
+    const exact = bindings.find((b) => b.enabled && b.target === target);
+    if (exact) return exact;
+  }
+  if (textContent) {
+    const normalized = textContent.replace(/\s+/g, ' ').trim().toLowerCase();
+    const customMatch = bindings.find((b) => {
+      if (!b.enabled || b.target !== 'custom-line' || !b.customLineMatch) return false;
+      const needle = b.customLineMatch.replace(/\s+/g, ' ').trim().toLowerCase();
+      return needle.length > 0 && normalized.includes(needle);
+    });
+    if (customMatch) return customMatch;
+  }
+  return undefined;
+}
+
+function getSpeedMultiplier(speed?: AnimationSpeed): number {
+  if (speed === 'slow') return 1.55;
+  if (speed === 'fast') return 0.58;
+  return 1;
+}
+
+function hexToRgba(hex: string, alpha: number): string {
+  const clean = hex.replace('#', '');
+  const full =
+    clean.length === 3
+      ? clean
+          .split('')
+          .map((c) => c + c)
+          .join('')
+      : clean.length === 6
+        ? clean
+        : 'ffffff';
+  const r = parseInt(full.slice(0, 2), 16) || 255;
+  const g = parseInt(full.slice(2, 4), 16) || 255;
+  const b = parseInt(full.slice(4, 6), 16) || 255;
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
+/* ============================================================================
+   0B. UNIVERSAL KINETIC TEXT REVEAL (WEBSITE WORDS, LETTERS & LINES PRESERVED)
    ============================================================================ */
 interface AnimatedWordTextProps {
   text: string;
@@ -18,6 +136,9 @@ interface AnimatedWordTextProps {
   highlightWords?: string[];
   highlightClassName?: string;
   splitBy?: 'word' | 'letter';
+  binding?: AnimationBinding;
+  bindings?: AnimationBinding[];
+  targetId?: string;
 }
 
 export function AnimatedWordText({
@@ -31,7 +152,21 @@ export function AnimatedWordText({
   highlightWords = [],
   highlightClassName = 'text-[#E5BC4A] font-extrabold',
   splitBy = 'letter',
+  binding,
+  bindings,
+  targetId,
 }: AnimatedWordTextProps) {
+  const activeBinding = binding ?? findAnimationBinding(bindings, targetId, text);
+  const effectivePreset: AnimationPresetId = activeBinding?.preset || 'kinetic-letter-pop';
+  const speedMult = getSpeedMultiplier(activeBinding?.speed);
+  const glowColor = activeBinding?.glowColor || '#ffffff';
+
+  const resolvedSplit: 'letter' | 'word' | 'line' = activeBinding
+    ? activeBinding.scope === 'element'
+      ? splitBy
+      : activeBinding.scope
+    : splitBy;
+
   const lines = text.split('\n');
   let globalItemIdx = 0;
 
@@ -40,14 +175,239 @@ export function AnimatedWordText({
     highlightWords.map((w) => w.trim().toLowerCase()).filter(Boolean)
   );
 
-  const effectiveStagger =
-    splitBy === 'letter'
-      ? (stagger !== undefined ? (stagger > 0.05 ? 0.022 : stagger) : 0.022)
-      : (stagger ?? 0.075);
+  const baseStagger =
+    resolvedSplit === 'letter'
+      ? stagger !== undefined
+        ? stagger > 0.05
+          ? 0.022
+          : stagger
+        : 0.022
+      : resolvedSplit === 'word'
+        ? (stagger ?? 0.075)
+        : 0.14;
+  const effectiveStagger = baseStagger * speedMult;
+
+  const getTokenMotionProps = (idx: number) => {
+    const itemDelay = delay + idx * effectiveStagger;
+    const glowSoft = hexToRgba(glowColor, 0.72);
+    const glowStrong = hexToRgba(glowColor, 0.96);
+
+    switch (effectivePreset) {
+      case 'wave-ripple':
+        return {
+          initial: { opacity: 0, y: 8 },
+          target: {
+            opacity: 1,
+            y: [0, -6, 0],
+          },
+          transition: {
+            opacity: { duration: 0.35 * speedMult, delay: itemDelay },
+            y: {
+              duration: 1.9 * speedMult,
+              repeat: Infinity,
+              ease: 'easeInOut' as const,
+              delay: itemDelay,
+            },
+          },
+          overflowHidden: false,
+        };
+      case '3d-letter-flip':
+        return {
+          initial: { opacity: 0, rotateX: -85, y: 8, scale: 0.9 },
+          target: { opacity: 1, rotateX: 0, y: 0, scale: 1 },
+          transition: {
+            type: 'spring' as const,
+            stiffness: 380 / speedMult,
+            damping: 20,
+            delay: itemDelay,
+          },
+          overflowHidden: false,
+        };
+      case 'float-levitate':
+        return {
+          initial: { opacity: 0, y: 12 },
+          target: {
+            opacity: 1,
+            y: [0, -5, 0],
+            rotate: [0, idx % 2 === 0 ? 1.5 : -1.5, 0],
+          },
+          transition: {
+            opacity: { duration: 0.45 * speedMult, delay: itemDelay },
+            y: {
+              duration: 3.1 * speedMult,
+              repeat: Infinity,
+              ease: 'easeInOut' as const,
+              delay: itemDelay * 0.6,
+            },
+            rotate: {
+              duration: 3.6 * speedMult,
+              repeat: Infinity,
+              ease: 'easeInOut' as const,
+              delay: itemDelay * 0.6,
+            },
+          },
+          overflowHidden: false,
+        };
+      case 'neon-glow-pulse':
+        return {
+          initial: { opacity: 0, scale: 0.92 },
+          target: {
+            opacity: 1,
+            scale: 1,
+            textShadow: [
+              `0 0 4px ${glowSoft}`,
+              `0 0 14px ${glowStrong}, 0 0 24px ${glowSoft}`,
+              `0 0 4px ${glowSoft}`,
+            ],
+          },
+          transition: {
+            opacity: { duration: 0.4 * speedMult, delay: itemDelay },
+            scale: { duration: 0.4 * speedMult, delay: itemDelay },
+            textShadow: {
+              duration: 2.3 * speedMult,
+              repeat: Infinity,
+              ease: 'easeInOut' as const,
+              delay: itemDelay * 0.4,
+            },
+          },
+          overflowHidden: false,
+        };
+      case 'sparkle-halo':
+        return {
+          initial: { opacity: 0, scale: 0.7 },
+          target: {
+            opacity: [0.85, 1, 0.85],
+            scale: [1, 1.08, 1],
+            textShadow: [
+              `0 0 3px ${glowSoft}`,
+              `0 0 16px ${glowStrong}`,
+              `0 0 3px ${glowSoft}`,
+            ],
+          },
+          transition: {
+            duration: 2.2 * speedMult,
+            repeat: Infinity,
+            ease: 'easeInOut' as const,
+            delay: itemDelay,
+          },
+          overflowHidden: false,
+        };
+      case 'blur-to-crisp':
+        return {
+          initial: { opacity: 0, filter: 'blur(9px)', scale: 1.08 },
+          target: { opacity: 1, filter: 'blur(0px)', scale: 1 },
+          transition: {
+            duration: 0.55 * speedMult,
+            delay: itemDelay,
+            ease: [0.16, 1, 0.3, 1] as [number, number, number, number],
+          },
+          overflowHidden: false,
+        };
+      case 'typewriter-glide':
+        return {
+          initial: { opacity: 0, x: -6 },
+          target: { opacity: 1, x: 0 },
+          transition: {
+            duration: 0.18 * speedMult,
+            delay: itemDelay * 1.15,
+            ease: 'easeOut' as const,
+          },
+          overflowHidden: false,
+        };
+      case 'magnetic-bounce':
+        return {
+          initial: { opacity: 0, y: -18, scale: 0.72 },
+          target: { opacity: 1, y: 0, scale: 1 },
+          transition: {
+            type: 'spring' as const,
+            stiffness: 620 / speedMult,
+            damping: 14,
+            delay: itemDelay,
+          },
+          overflowHidden: false,
+        };
+      case 'gold-border-beam':
+      case 'liquid-shimmer':
+        return {
+          initial: { opacity: 0, y: '0.5em' },
+          target: {
+            opacity: 1,
+            y: 0,
+            filter: ['brightness(1)', 'brightness(1.32)', 'brightness(1)'],
+            textShadow: [
+              `0 0 0px transparent`,
+              `0 0 12px ${glowStrong}`,
+              `0 0 0px transparent`,
+            ],
+          },
+          transition: {
+            opacity: { duration: 0.35 * speedMult, delay: itemDelay },
+            y: { duration: 0.35 * speedMult, delay: itemDelay },
+            filter: {
+              duration: 2.4 * speedMult,
+              repeat: Infinity,
+              ease: 'easeInOut' as const,
+              delay: itemDelay,
+            },
+            textShadow: {
+              duration: 2.4 * speedMult,
+              repeat: Infinity,
+              ease: 'easeInOut' as const,
+              delay: itemDelay,
+            },
+          },
+          overflowHidden: false,
+        };
+      case 'kinetic-letter-pop':
+      default:
+        return {
+          initial: { opacity: 0, y: '0.62em', scale: 0.8, filter: 'blur(3px)' },
+          target: { opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' },
+          transition: {
+            type: 'spring' as const,
+            stiffness: 520 / speedMult,
+            damping: 24,
+            delay: itemDelay,
+          },
+          overflowHidden: true,
+        };
+    }
+  };
 
   return (
-    <MotionTag className={className}>
+    <MotionTag className={className} style={{ perspective: '700px' }}>
       {lines.map((line, lineIdx) => {
+        if (resolvedSplit === 'line') {
+          const currentIdx = globalItemIdx++;
+          const m = getTokenMotionProps(currentIdx);
+          return (
+            <React.Fragment key={`line-${lineIdx}`}>
+              <span
+                className={`inline-block align-bottom ${
+                  m.overflowHidden ? 'overflow-hidden pb-0.5' : ''
+                }`}
+              >
+                <motion.span
+                  className="inline-block will-change-transform origin-bottom"
+                  initial={m.initial}
+                  {...(triggerOnView
+                    ? {
+                        whileInView: ready ? m.target : m.initial,
+                        viewport: { once: true, amount: 0.15 },
+                      }
+                    : {
+                        animate: ready ? m.target : m.initial,
+                      })}
+                  transition={m.transition}
+                >
+                  {line}
+                </motion.span>
+              </span>
+              {lineIdx < lines.length - 1 && <br />}
+            </React.Fragment>
+          );
+        }
+
         const words = line.trim().split(/\s+/).filter(Boolean);
         return (
           <React.Fragment key={`line-${lineIdx}`}>
@@ -56,41 +416,35 @@ export function AnimatedWordText({
                 word.toLowerCase().replace(/[^a-z0-9%'-]/gi, '')
               );
 
-              if (splitBy === 'letter') {
+              if (resolvedSplit === 'letter') {
                 const chars = word.split('');
                 return (
                   <React.Fragment key={`w-${lineIdx}-${wIdx}`}>
                     <span className="inline-block whitespace-nowrap">
                       {chars.map((char, cIdx) => {
                         const currentIdx = globalItemIdx++;
+                        const m = getTokenMotionProps(currentIdx);
                         return (
                           <span
                             key={`char-${lineIdx}-${wIdx}-${cIdx}`}
-                            className="inline-block overflow-hidden align-bottom pb-0.5"
+                            className={`inline-block align-bottom pb-0.5 ${
+                              m.overflowHidden ? 'overflow-hidden' : ''
+                            }`}
                           >
                             <motion.span
                               className={`inline-block will-change-transform origin-bottom ${
                                 isHighlighted ? highlightClassName : ''
                               }`}
-                              initial={{ opacity: 0, y: '0.62em', scale: 0.8, filter: 'blur(3px)' }}
+                              initial={m.initial}
                               {...(triggerOnView
                                 ? {
-                                    whileInView: ready
-                                      ? { opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' }
-                                      : { opacity: 0, y: '0.62em', scale: 0.8, filter: 'blur(3px)' },
+                                    whileInView: ready ? m.target : m.initial,
                                     viewport: { once: true, amount: 0.15 },
                                   }
                                 : {
-                                    animate: ready
-                                      ? { opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' }
-                                      : { opacity: 0, y: '0.62em', scale: 0.8, filter: 'blur(3px)' },
+                                    animate: ready ? m.target : m.initial,
                                   })}
-                              transition={{
-                                type: 'spring',
-                                stiffness: 520,
-                                damping: 24,
-                                delay: delay + currentIdx * effectiveStagger,
-                              }}
+                              transition={m.transition}
                             >
                               {char}
                             </motion.span>
@@ -104,32 +458,28 @@ export function AnimatedWordText({
               }
 
               const currentIdx = globalItemIdx++;
+              const m = getTokenMotionProps(currentIdx);
               return (
                 <React.Fragment key={`w-${lineIdx}-${wIdx}`}>
-                  <span className="inline-block overflow-hidden align-bottom pb-1">
+                  <span
+                    className={`inline-block align-bottom pb-1 ${
+                      m.overflowHidden ? 'overflow-hidden' : ''
+                    }`}
+                  >
                     <motion.span
                       className={`inline-block will-change-transform origin-bottom ${
                         isHighlighted ? highlightClassName : ''
                       }`}
-                      initial={{ opacity: 0, y: '0.7em', scale: 0.9, filter: 'blur(4px)' }}
+                      initial={m.initial}
                       {...(triggerOnView
                         ? {
-                            whileInView: ready
-                              ? { opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' }
-                              : { opacity: 0, y: '0.7em', scale: 0.9, filter: 'blur(4px)' },
+                            whileInView: ready ? m.target : m.initial,
                             viewport: { once: true, amount: 0.2 },
                           }
                         : {
-                            animate: ready
-                              ? { opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' }
-                              : { opacity: 0, y: '0.7em', scale: 0.9, filter: 'blur(4px)' },
+                            animate: ready ? m.target : m.initial,
                           })}
-                      transition={{
-                        type: 'spring',
-                        stiffness: 480,
-                        damping: 24,
-                        delay: delay + currentIdx * effectiveStagger,
-                      }}
+                      transition={m.transition}
                     >
                       {word}
                     </motion.span>
@@ -148,6 +498,268 @@ export function AnimatedWordText({
 
 export function AnimatedLetterText(props: Omit<AnimatedWordTextProps, 'splitBy'>) {
   return <AnimatedWordText {...props} splitBy="letter" />;
+}
+
+/* ============================================================================
+   0C. UNIVERSAL ELEMENT / LOGO / CARD / ROOM / PAGE ANIMATION WRAPPER
+   (Applies pasted animation link motion purely to existing website children)
+   ============================================================================ */
+interface AnimatedBindingBoxProps {
+  children: React.ReactNode;
+  binding?: AnimationBinding;
+  bindings?: AnimationBinding[];
+  targetId?: string;
+  className?: string;
+  defaultGlow?: boolean;
+}
+
+export function AnimatedBindingBox({
+  children,
+  binding,
+  bindings,
+  targetId,
+  className = '',
+  defaultGlow = false,
+}: AnimatedBindingBoxProps) {
+  const activeBinding = binding ?? findAnimationBinding(bindings, targetId);
+
+  if (!activeBinding) {
+    return (
+      <div className={`${defaultGlow ? 'animate-pin-logo-glow' : ''} ${className}`}>
+        {children}
+      </div>
+    );
+  }
+
+  const speedMult = getSpeedMultiplier(activeBinding.speed);
+  const glowColor = activeBinding.glowColor || '#ffffff';
+  const glowSoft = hexToRgba(glowColor, 0.55);
+  const glowStrong = hexToRgba(glowColor, 0.92);
+
+  switch (activeBinding.preset) {
+    case 'neon-glow-pulse':
+      return (
+        <motion.div
+          animate={{
+            filter: [
+              `drop-shadow(0 0 4px ${glowSoft})`,
+              `drop-shadow(0 0 16px ${glowStrong})`,
+              `drop-shadow(0 0 4px ${glowSoft})`,
+            ],
+          }}
+          transition={{ duration: 2.4 * speedMult, repeat: Infinity, ease: 'easeInOut' }}
+          className={className}
+        >
+          {children}
+        </motion.div>
+      );
+    case 'float-levitate':
+      return (
+        <motion.div
+          animate={{
+            y: [0, -7, 0],
+            rotate: [0, 1.2, -1.2, 0],
+          }}
+          transition={{ duration: 3.6 * speedMult, repeat: Infinity, ease: 'easeInOut' }}
+          style={{ filter: `drop-shadow(0 6px 14px ${glowSoft})` }}
+          className={className}
+        >
+          {children}
+        </motion.div>
+      );
+    case 'wave-ripple':
+      return (
+        <motion.div
+          animate={{
+            y: [0, -5, 0, 3, 0],
+            scale: [1, 1.018, 1],
+          }}
+          transition={{ duration: 2.6 * speedMult, repeat: Infinity, ease: 'easeInOut' }}
+          className={className}
+        >
+          {children}
+        </motion.div>
+      );
+    case '3d-letter-flip':
+      return (
+        <motion.div
+          initial={{ opacity: 0, rotateY: -42, scale: 0.92 }}
+          whileInView={{ opacity: 1, rotateY: 0, scale: 1 }}
+          viewport={{ once: true, amount: 0.15 }}
+          whileHover={{ rotateY: 8, scale: 1.02 }}
+          transition={{ type: 'spring', stiffness: 260 / speedMult, damping: 20 }}
+          style={{ perspective: 900 }}
+          className={className}
+        >
+          {children}
+        </motion.div>
+      );
+    case 'sparkle-halo':
+      return (
+        <motion.div
+          animate={{
+            scale: [1, 1.03, 1],
+            filter: [
+              `drop-shadow(0 0 4px ${glowSoft}) brightness(1)`,
+              `drop-shadow(0 0 18px ${glowStrong}) brightness(1.12)`,
+              `drop-shadow(0 0 4px ${glowSoft}) brightness(1)`,
+            ],
+          }}
+          transition={{ duration: 2.2 * speedMult, repeat: Infinity, ease: 'easeInOut' }}
+          className={className}
+        >
+          {children}
+        </motion.div>
+      );
+    case 'gold-border-beam':
+    case 'liquid-shimmer':
+      return (
+        <motion.div
+          animate={{
+            boxShadow: [
+              `0 0 0 1px ${glowSoft}, 0 0 8px ${glowSoft}`,
+              `0 0 0 2px ${glowStrong}, 0 0 22px ${glowSoft}`,
+              `0 0 0 1px ${glowSoft}, 0 0 8px ${glowSoft}`,
+            ],
+          }}
+          transition={{ duration: 2.6 * speedMult, repeat: Infinity, ease: 'easeInOut' }}
+          className={`rounded-xl ${className}`}
+        >
+          {children}
+        </motion.div>
+      );
+    case 'blur-to-crisp':
+      return (
+        <motion.div
+          initial={{ opacity: 0, filter: 'blur(10px)', scale: 0.97 }}
+          whileInView={{ opacity: 1, filter: 'blur(0px)', scale: 1 }}
+          viewport={{ once: true, amount: 0.12 }}
+          transition={{ duration: 0.7 * speedMult, ease: [0.16, 1, 0.3, 1] }}
+          className={className}
+        >
+          {children}
+        </motion.div>
+      );
+    case 'magnetic-bounce':
+    case 'kinetic-letter-pop':
+      return (
+        <motion.div
+          initial={{ opacity: 0, y: 18, scale: 0.92 }}
+          whileInView={{ opacity: 1, y: 0, scale: 1 }}
+          viewport={{ once: true, amount: 0.15 }}
+          whileHover={{ y: -4, scale: 1.02 }}
+          transition={{ type: 'spring', stiffness: 420 / speedMult, damping: 18 }}
+          className={className}
+        >
+          {children}
+        </motion.div>
+      );
+    case 'typewriter-glide':
+    default:
+      return (
+        <motion.div
+          initial={{ opacity: 0, x: -16 }}
+          whileInView={{ opacity: 1, x: 0 }}
+          viewport={{ once: true, amount: 0.15 }}
+          transition={{ duration: 0.45 * speedMult, ease: 'easeOut' }}
+          className={className}
+        >
+          {children}
+        </motion.div>
+      );
+  }
+}
+
+/* ============================================================================
+   0D. SAFE RESPONSIVE VIDEO EMBED / PLAYER (MP4, WebM, YouTube, Vimeo)
+   ============================================================================ */
+export function resolveVideoEmbed(rawUrl: string): {
+  type: 'iframe' | 'video';
+  src: string;
+} {
+  const clean = rawUrl.trim();
+  try {
+    const parsed = new URL(clean, typeof window !== 'undefined' ? window.location.origin : 'http://localhost');
+    const host = parsed.hostname.toLowerCase();
+
+    if (host.includes('youtube.com') || host.includes('youtu.be')) {
+      let videoId = '';
+      if (host.includes('youtu.be')) {
+        videoId = parsed.pathname.split('/').filter(Boolean)[0] || '';
+      } else if (parsed.pathname.startsWith('/shorts/')) {
+        videoId = parsed.pathname.split('/')[2] || '';
+      } else if (parsed.pathname.startsWith('/embed/')) {
+        videoId = parsed.pathname.split('/')[2] || '';
+      } else {
+        videoId = parsed.searchParams.get('v') || '';
+      }
+      if (videoId && /^[a-zA-Z0-9_-]{6,20}$/.test(videoId)) {
+        return {
+          type: 'iframe',
+          src: `https://www.youtube.com/embed/${videoId}?rel=0`,
+        };
+      }
+    }
+
+    if (host.includes('vimeo.com')) {
+      const parts = parsed.pathname.split('/').filter(Boolean);
+      const vid = parts[parts.length - 1];
+      if (vid && /^\d+$/.test(vid)) {
+        return {
+          type: 'iframe',
+          src: `https://player.vimeo.com/video/${vid}`,
+        };
+      }
+    }
+  } catch {
+    // fall back to native video
+  }
+
+  return { type: 'video', src: clean };
+}
+
+export function VideoPlayerFrame({
+  videoUrl,
+  title,
+  posterUrl,
+  autoplayMuted = false,
+  className = 'w-full aspect-video rounded-xl overflow-hidden bg-black',
+}: {
+  videoUrl: string;
+  title: string;
+  posterUrl?: string;
+  autoplayMuted?: boolean;
+  className?: string;
+}) {
+  const resolved = resolveVideoEmbed(videoUrl);
+  if (resolved.type === 'iframe') {
+    return (
+      <div className={className}>
+        <iframe
+          src={resolved.src}
+          title={title}
+          className="w-full h-full border-0"
+          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+          allowFullScreen
+        />
+      </div>
+    );
+  }
+  return (
+    <div className={className}>
+      <video
+        src={resolved.src}
+        poster={posterUrl || undefined}
+        controls
+        playsInline
+        preload="metadata"
+        autoPlay={autoplayMuted}
+        muted={autoplayMuted}
+        loop={autoplayMuted}
+        className="w-full h-full object-cover"
+      />
+    </div>
+  );
 }
 
 export function ScrollRevealSection({
